@@ -16,6 +16,10 @@ const Workspace = () => {
 }
 
 describe('interface language', () => {
+  // jsdom exposes Storage via a Proxy. The fallback in test/setup.ts uses own methods.
+  const storageMethodOwner = (method: 'getItem' | 'setItem') =>
+    Object.hasOwn(localStorage, method) ? localStorage : Storage.prototype
+
   it('defaults to English with empty, invalid or unavailable storage and restores Chinese', async () => {
     localStorage.removeItem(LOCALE_STORAGE_KEY)
     vi.resetModules()
@@ -26,7 +30,7 @@ describe('interface language', () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh')
     vi.resetModules()
     expect((await import('./i18n')).getLocale()).toBe('zh')
-    vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => { throw new Error('storage blocked') })
+    vi.spyOn(storageMethodOwner('getItem'), 'getItem').mockImplementation(() => { throw new Error('storage blocked') })
     vi.resetModules()
     expect((await import('./i18n')).getLocale()).toBe('en')
   })
@@ -69,7 +73,7 @@ describe('interface language', () => {
   })
 
   it('interpolates parameters literally and switches even when persistence is blocked', () => {
-    vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new Error('storage blocked') })
+    vi.spyOn(storageMethodOwner('setItem'), 'setItem').mockImplementation(() => { throw new Error('storage blocked') })
     setLocale('en')
     expect(getLocale()).toBe('en')
     expect(t('关闭 {value0}', { value0: '$& {value0} 订单' })).toBe('Close $& {value0} 订单')

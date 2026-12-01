@@ -14,15 +14,13 @@ import './App.css'
 import './components/ToolLayout.css'
 import './styles/common.css'
 
-const CACHED_TOOL_PATHS = ['/json', '/code-diff', '/scratch-pad', '/mermaid']
-
-const isCachedToolPath = (path: string) => CACHED_TOOL_PATHS.includes(path)
-
 const ToolRoutes = () => {
   useLocale()
   const location = useLocation()
   const activePath = location.pathname.replace(/\/+$/, '') || '/'
-  const needsMonaco = isCachedToolPath(activePath) || activePath === '/lottie'
+  const activeTool = tools.find((tool) => tool.path === activePath)
+  const needsMonaco = Boolean(activeTool?.monaco)
+  const keepsMounted = activeTool?.monaco === 'keep-mounted'
   const [monacoReady, setMonacoReady] = useState(false)
   const [monacoError, setMonacoError] = useState(false)
   const [initializationAttempt, setInitializationAttempt] = useState(0)
@@ -40,24 +38,22 @@ const ToolRoutes = () => {
     return () => { cancelled = true }
   }, [needsMonaco, monacoReady, initializationAttempt])
   const [mountedCachedPaths, setMountedCachedPaths] = useState<string[]>(() => (
-    isCachedToolPath(activePath) ? [activePath] : []
+    keepsMounted ? [activePath] : []
   ))
   const cachedTools = tools.filter((tool) => (
-    isCachedToolPath(tool.path) && (
+    tool.monaco === 'keep-mounted' && (
       mountedCachedPaths.includes(tool.path) || tool.path === activePath
     )
   ))
-  const UncachedTool = !isCachedToolPath(activePath)
-    ? tools.find((tool) => tool.path === activePath)?.component
-    : undefined
+  const UncachedTool = keepsMounted ? undefined : activeTool?.component
 
   useEffect(() => {
-    if (!isCachedToolPath(activePath)) return
+    if (!keepsMounted) return
 
     setMountedCachedPaths((paths) => (
       paths.includes(activePath) ? paths : [...paths, activePath]
     ))
-  }, [activePath])
+  }, [activePath, keepsMounted])
 
   if (!monacoReady && needsMonaco) {
     return monacoError ? (

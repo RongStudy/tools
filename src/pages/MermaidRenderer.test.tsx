@@ -110,6 +110,22 @@ describe('MermaidRenderer', () => {
     expect(screen.getByRole('status')).toHaveTextContent('已渲染')
   })
 
+  it('编辑图表后等待当前预览再开放 SVG 和 PNG 导出', async () => {
+    render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+    await screen.findByRole('img', { name: 'Mermaid 图表预览' })
+    openOptions('导出')
+    const svg = screen.getByRole('button', { name: 'SVG' })
+    const png = screen.getByRole('button', { name: 'PNG' })
+    expect(svg).toBeEnabled()
+    expect(png).toBeEnabled()
+
+    fireEvent.change(screen.getByLabelText('内容编辑器'), { target: { value: 'flowchart LR\n  C --> D' } })
+    expect(svg).toBeDisabled()
+    expect(png).toBeDisabled()
+    await waitFor(() => expect(svg).toBeEnabled())
+    expect(png).toBeEnabled()
+  })
+
   it('各标签独立保留内容、设置和名称，重新打开时恢复活动标签', async () => {
     const { unmount } = render(<ToastProvider><MermaidRenderer /></ToastProvider>)
     await screen.findByRole('img', { name: 'Mermaid 图表预览' })
@@ -490,6 +506,40 @@ describe('MermaidRenderer', () => {
     vi.unstubAllGlobals()
   })
 
+  it('等待内嵌图表完成后导出独立 HTML 和内联数学字体', async () => {
+    let capturedBlob: Blob | undefined
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      if (blob instanceof Blob) capturedBlob = blob
+      return 'blob:mock'
+    })
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    try {
+      render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+      await screen.findByRole('img', { name: 'Mermaid 图表预览' })
+      let finishDiagram: ((result: { svg: string }) => void) | undefined
+      mermaidRenderMock.mockImplementationOnce(() => new Promise((resolve) => { finishDiagram = resolve }))
+      const source = '# 图表\n\n公式 $x^2$\n\n```mermaid\nflowchart LR\nA --> B\n```'
+      fireEvent.change(screen.getByLabelText('内容编辑器'), { target: { value: source } })
+      const exportButton = await screen.findByRole('button', { name: 'HTML' })
+      await waitFor(() => expect(finishDiagram).toBeTypeOf('function'))
+      expect(exportButton).toBeDisabled()
+      await act(async () => finishDiagram!({ svg: '<svg><text>export diagram</text></svg>' }))
+      expect(exportButton).toBeEnabled()
+      fireEvent.click(exportButton)
+      await waitFor(() => expect(capturedBlob).toBeDefined())
+      const html = await capturedBlob!.text()
+      expect(html).toContain('<svg><text>export diagram</text></svg>')
+      expect(html).not.toContain('mermaid-block-toolbar')
+      expect(html).not.toContain('/tools/assets/')
+      expect(html).toMatch(/url\("data:[^"]+;base64,[^"]+"\) format\("woff2"\)/)
+    } finally {
+      clickSpy.mockRestore()
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
+  })
+
   it('Markdown 中的 mermaid 代码块渲染为图表', async () => {
     render(<ToastProvider><MermaidRenderer /></ToastProvider>)
     await screen.findByRole('img', { name: 'Mermaid 图表预览' })
@@ -524,6 +574,52 @@ describe('MermaidRenderer', () => {
     expect(preview.textContent).toContain('正文段落')
   })
 
+  it('切换文档会丢弃未完成的内嵌图表，切回时重新渲染全部图表', async () => {
+    render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+    await screen.findByRole('img', { name: 'Mermaid 图表预览' })
+
+    let finishRender: ((result: { svg: string }) => void) | undefined
+    mermaidRenderMock.mockImplementationOnce(() => new Promise((resolve) => { finishRender = resolve }))
+    fireEvent.change(screen.getByLabelText('内容编辑器'), {
+      target: { value: '# 图表\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n```mermaid\nflowchart LR\nC --> D\n```' },
+    })
+    const previousPreview = await screen.findByTestId('markdown-preview')
+    await waitFor(() => expect(finishRender).toBeTypeOf('function'))
+    mermaidRenderMock.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: '新建文档' }))
+    await act(async () => finishRender!({ svg: '<svg><text>旧图表</text></svg>' }))
+    expect(screen.queryByTestId('markdown-preview')).not.toBeInTheDocument()
+    expect(previousPreview.querySelector('svg')).toBeNull()
+    expect(mermaidRenderMock).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Mermaid 1' }))
+    const currentPreview = await screen.findByTestId('markdown-preview')
+    await waitFor(() => expect(currentPreview.querySelectorAll('.mermaid-block svg')).toHaveLength(2))
+    expect(mermaidRenderMock.mock.calls.map(([, source]) => source)).toEqual([
+      'flowchart LR\nA --> B',
+      'flowchart LR\nC --> D',
+    ])
+  })
+
+  it('单篇 Markdown 超过 512 张图时也会渲染第一张和最后一张', async () => {
+    render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+    await screen.findByRole('img', { name: 'Mermaid 图表预览' })
+    const diagrams = Array.from({ length: 513 }, (_, index) =>
+      `\`\`\`mermaid\nflowchart LR\nA${index} --> B${index}\n\`\`\``
+    )
+    fireEvent.change(screen.getByLabelText('内容编辑器'), {
+      target: { value: ['# 图表', ...diagrams].join('\n\n') },
+    })
+
+    const preview = await screen.findByTestId('markdown-preview')
+    const blocks = preview.querySelectorAll('.mermaid-block')
+    await waitFor(() => expect(blocks[512]?.querySelector('svg')).not.toBeNull())
+    expect(blocks).toHaveLength(513)
+    expect(blocks[0].querySelector('svg')).not.toBeNull()
+    expect(preview.querySelector('.mermaid-block-loading')).toBeNull()
+  })
+
   it('Markdown 中的 mermaid 块支持缩放与全屏查看', async () => {
     render(<ToastProvider><MermaidRenderer /></ToastProvider>)
     await screen.findByRole('img', { name: 'Mermaid 图表预览' })
@@ -553,6 +649,45 @@ describe('MermaidRenderer', () => {
     // ESC 退出
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     expect(document.querySelector('.mermaid-block-overlay')).toBeNull()
+  })
+
+  it('切回浏览器标签页时恢复最新草稿并退出旧图表全屏', async () => {
+    const key = 'dev-tools:mermaid-renderer:draft'
+    const oldCode = '# 旧图表\n\n```mermaid\nflowchart LR\nA --> B\n```'
+    writeExpiringStorage(key, oldCode)
+    render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+    const preview = await screen.findByTestId('markdown-preview')
+    const fullscreen = await waitFor(() => {
+      const button = preview.querySelector<HTMLButtonElement>('.mermaid-block-toolbar .btn-fullscreen')
+      expect(button).not.toBeNull()
+      return button!
+    })
+    fireEvent.click(fullscreen)
+    expect(document.querySelector('.mermaid-block-overlay')).not.toBeNull()
+
+    writeExpiringStorage(key, '# 新草稿')
+    fireEvent.focus(window)
+
+    expect(screen.getByLabelText('内容编辑器')).toHaveValue('# 新草稿')
+    expect(document.querySelector('.mermaid-block-overlay')).toBeNull()
+    expect(document.body.style.overflow).toBe('')
+    expect(await screen.findByRole('heading', { name: '新草稿' })).toBeInTheDocument()
+  })
+
+  it('离开仍挂载的工具页时关闭图表全屏并还原页面滚动', async () => {
+    writeExpiringStorage('dev-tools:mermaid-renderer:draft', '# 图表\n\n```mermaid\nflowchart LR\nA --> B\n```')
+    const { container } = render(
+      <div className="tool-route-panel" aria-hidden="false"><ToastProvider><MermaidRenderer /></ToastProvider></div>
+    )
+    const preview = await screen.findByTestId('markdown-preview')
+    await waitFor(() => expect(preview.querySelector('.mermaid-block-toolbar .btn-fullscreen')).not.toBeNull())
+    fireEvent.click(preview.querySelector('.mermaid-block-toolbar .btn-fullscreen')!)
+    expect(document.body.style.overflow).toBe('hidden')
+
+    container.firstElementChild?.setAttribute('aria-hidden', 'true')
+    await waitFor(() => expect(document.querySelector('.mermaid-block-overlay')).toBeNull())
+    expect(document.body.style.overflow).toBe('')
+    expect(preview.querySelector('.mermaid-block-toolbar .btn-fullscreen')).toBeInTheDocument()
   })
 
   it('可以清空代码和预览', async () => {

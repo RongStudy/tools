@@ -21,4 +21,10 @@ describe('lossless JSON transformations', () => {
     expect(formatJsonString('-0', 2)).toBe('-0')
     expect(formatJsonString('true', 2)).toBe('true')
   })
+  it.each(['"hello"', '"true"', '"123"', '"null"', '""', '"{broken}"', '"a\\n b"'])(
+    'preserves the string root %s in both format and compress', (value) => {
+      expect(transformJson(value, 'format', 2)).toBe(value)
+      expect(transformJson(value, 'compress', 2)).toBe(value)
+    },
+  )
 })

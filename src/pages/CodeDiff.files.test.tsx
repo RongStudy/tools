@@ -15,6 +15,7 @@ vi.mock('../hooks/useDiffEditor', () => {
     getDiffCount: () => 0,
     ensureEditable: () => undefined,
     setEditorCallbacks: (next: typeof callbacks.current) => { callbacks.current = next },
+    discardViewState: vi.fn(),
   }
   return { useDiffEditor: () => methods }
 })

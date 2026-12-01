@@ -22,6 +22,12 @@ describe('detectFormat', () => {
     expect(detectFormat('普通的一段文字')).toBe('markdown')
   })
 
+  it('根据 YAML front matter 后的内容识别 Mermaid 或 Markdown', () => {
+    expect(detectFormat('---\r\nconfig:\r\n  htmlLabels: false\r\n---\r\nflowchart LR\r\n  A --> B')).toBe('mermaid')
+    expect(detectFormat('---\ntitle: 文档\n---\n# 标题')).toBe('markdown')
+    expect(detectFormat('---\ntitle: 文档\n---\n')).toBe('markdown')
+  })
+
   it('空内容返回 null', () => {
     expect(detectFormat('')).toBeNull()
     expect(detectFormat('   \n  \n')).toBeNull()

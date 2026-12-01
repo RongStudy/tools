@@ -74,6 +74,7 @@ export const evaluateRegex = ({
   const regex = new RegExp(pattern, flags)
   const matches: RegexMatch[] = []
   const shouldContinue = regex.global
+  const unicode = regex.unicode || flags.includes('v')
   let truncated = false
   let match: RegExpExecArray | null
 
@@ -96,15 +97,16 @@ export const evaluateRegex = ({
       namedGroupIndices,
     })
 
+    if (shouldContinue && match[0] === '') {
+      regex.lastIndex = advanceStringIndex(text, regex.lastIndex, unicode)
+    }
+
     if (matches.length >= maxMatches) {
       const nextMatch = shouldContinue ? regex.exec(text) : null
       truncated = Boolean(nextMatch)
       break
     }
 
-    if (shouldContinue && match[0] === '') {
-      regex.lastIndex = advanceStringIndex(text, regex.lastIndex, regex.unicode)
-    }
   } while (shouldContinue)
 
   const replacementRegex = new RegExp(pattern, flags)

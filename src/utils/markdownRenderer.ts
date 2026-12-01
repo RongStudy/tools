@@ -7,13 +7,12 @@ import { t } from '../i18n'
  * - highlight.js：围栏代码块语法高亮
  * - DOMPurify：渲染结果消毒后再注入 DOM
  */
-import { Marked } from 'marked'
+import { Marked, Renderer } from 'marked'
 import markedKatex from 'marked-katex-extension'
 import hljs from 'highlight.js/lib/common'
 import DOMPurify from 'dompurify'
 import 'katex/dist/katex.min.css'
 import 'highlight.js/styles/github-dark.css'
-import katexCss from 'katex/dist/katex.min.css?inline'
 import hljsThemeCss from 'highlight.js/styles/github.css?inline'
 
 const escapeHtml = (value: string) =>
@@ -23,23 +22,12 @@ const escapeHtml = (value: string) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
 
-/**
- * mermaid 代码块源码暂存区。
- * 占位容器只携带自增 id（避免把源码放进 data-* 属性——DOMPurify 会剥离
- * 值中包含 "-->" 的属性），组件在 DOM 注入后按 id 取源码异步渲染。
- */
-const mermaidBlockSources = new Map<string, string>()
-let mermaidBlockId = 0
-const MERMAID_BLOCK_SOURCE_CAP = 512
-
-export const getMermaidBlockSource = (id: string): string | undefined => (
-  mermaidBlockSources.get(id)
-)
-
-export const removeMermaidBlockSource = (id: string): void => {
-  mermaidBlockSources.delete(id)
+export type MarkdownRenderResult = {
+  html: string
+  mermaidBlockSources: ReadonlyMap<string, string>
 }
 
+let markdownRenderId = 0
 const markdown = new Marked({ gfm: true, breaks: true })
 
 markdown.use(
@@ -89,45 +77,43 @@ markdown.use({
       return ''
     },
   }],
-  renderer: {
-    code({ text, lang }: { text: string; lang?: string }) {
-      const language = (lang || '').trim().split(/\s+/)[0]
-
-      // mermaid 代码块：输出占位容器，组件在 DOM 注入后按 id 取源码异步渲染为 SVG
-      if (language === 'mermaid') {
-        const id = `mmb-${++mermaidBlockId}`
-        mermaidBlockSources.set(id, text)
-        if (mermaidBlockSources.size > MERMAID_BLOCK_SOURCE_CAP) {
-          const oldest = mermaidBlockSources.keys().next().value
-          if (oldest !== undefined) mermaidBlockSources.delete(oldest)
-        }
-        return (
-          `<div class="mermaid-block" id="${id}">` +
-          t("<div class=\"mermaid-block-loading\">正在渲染图表...</div></div>")
-        )
-      }
-
-      if (language && hljs.getLanguage(language)) {
-        const highlighted = hljs.highlight(text, { language, ignoreIllegals: true }).value
-        return `<pre><code class="hljs language-${language}">${highlighted}</code></pre>`
-      }
-
-      return `<pre><code class="hljs">${escapeHtml(text)}</code></pre>`
-    },
-  },
 })
 
-/** 渲染 Markdown 为已消毒的 HTML 字符串 */
-export const renderMarkdown = (source: string): string => {
-  const rawHtml = markdown.parse(source) as string
-  return DOMPurify.sanitize(rawHtml, { USE_PROFILES: { html: true } })
+/** 返回已消毒的 HTML，以及本次预览中占位容器对应的 Mermaid 源码。 */
+export const renderMarkdown = (source: string): MarkdownRenderResult => {
+  const renderId = ++markdownRenderId
+  const mermaidBlockSources = new Map<string, string>()
+  const renderer = new Renderer()
+  renderer.code = ({ text, lang }) => {
+    const language = (lang || '').trim().split(/\s+/)[0]
+
+    if (language === 'mermaid') {
+      // 源码留在本次渲染的结果中，DOMPurify 会剥离值含 "-->" 的 data-* 属性。
+      const id = `mmb-${renderId}-${mermaidBlockSources.size + 1}`
+      mermaidBlockSources.set(id, text)
+      return `<div class="mermaid-block" id="${id}">` +
+        t("<div class=\"mermaid-block-loading\">正在渲染图表...</div></div>")
+    }
+
+    if (language && hljs.getLanguage(language)) {
+      const highlighted = hljs.highlight(text, { language, ignoreIllegals: true }).value
+      return `<pre><code class="hljs language-${language}">${highlighted}</code></pre>`
+    }
+
+    return `<pre><code class="hljs">${escapeHtml(text)}</code></pre>`
+  }
+
+  const rawHtml = markdown.parse(source, { async: false, renderer })
+  return {
+    html: DOMPurify.sanitize(rawHtml, { USE_PROFILES: { html: true } }),
+    mermaidBlockSources,
+  }
 }
 
 /** Markdown 预览布局：铺满（从左起）或居中 */
 export type MarkdownLayout = 'full' | 'centered'
 
-/** 导出独立 HTML 时需内联的样式（KaTeX 字体与代码高亮主题） */
-export const MARKDOWN_EXPORT_STYLES = `${katexCss}\n${hljsThemeCss}`
+export const markdownExportHighlightStyles = hljsThemeCss
 
 /** 导出独立 HTML 时的基础排版样式，随当前预览布局生成（与显示格式保持一致） */
 export const markdownExportBaseStyles = (layout: MarkdownLayout): string => `
@@ -141,6 +127,7 @@ export const markdownExportBaseStyles = (layout: MarkdownLayout): string => `
 .markdown-export-main th,.markdown-export-main td{border:1px solid #d8dee4;padding:.4rem .7rem;}
 .markdown-export-main blockquote{margin:1em 0;padding:.2em 1em;border-left:3px solid #5e6ad2;color:#57606a;background:#f6f8fa;}
 .markdown-export-main img{max-width:100%;}
+.markdown-export-main .mermaid-block svg{max-width:100%;height:auto;}
 .markdown-export-main .katex-block{overflow-x:auto;overflow-y:hidden;}
 `
 

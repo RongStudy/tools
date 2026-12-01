@@ -1,0 +1,141 @@
+{
+  "home": {
+    "path": "/",
+    "title": "首页",
+    "navTitle": "首页",
+    "category": "总览",
+    "icon": "home",
+    "iconFile": "home.png",
+    "isTool": false
+  },
+  "json": {
+    "path": "/json",
+    "title": "JSON格式化",
+    "navTitle": "JSON",
+    "category": "编码处理",
+    "icon": "json",
+    "iconFile": "json.png",
+    "monaco": "keep-mounted",
+    "homeCard": {
+      "order": 1,
+      "title": "JSON 格式化",
+      "subtitle": "格式化 · 压缩 · 转义",
+      "preview": "json"
+    }
+  },
+  "scratchPad": {
+    "path": "/scratch-pad",
+    "title": "临时文本输入",
+    "navTitle": "便签",
+    "category": "编码处理",
+    "icon": "note",
+    "iconFile": "note.png",
+    "monaco": "keep-mounted",
+    "homeCard": {
+      "order": 2,
+      "title": "临时文本",
+      "subtitle": "多标签 · 分栏 · 自动识别",
+      "preview": "note"
+    }
+  },
+  "codeDiff": {
+    "path": "/code-diff",
+    "title": "代码对比",
+    "navTitle": "对比",
+    "category": "编码处理",
+    "icon": "diff",
+    "iconFile": "diff.png",
+    "monaco": "keep-mounted",
+    "homeCard": {
+      "order": 3,
+      "title": "代码对比",
+      "subtitle": "分栏对比 · 统一视图",
+      "preview": "diff"
+    }
+  },
+  "urlCodec": {
+    "path": "/url-codec",
+    "title": "编解码",
+    "navTitle": "转码",
+    "category": "编码处理",
+    "icon": "codec",
+    "iconFile": "codec.png",
+    "homeCard": {
+      "order": 4,
+      "title": "编解码",
+      "subtitle": "URL · Base64 · Unicode",
+      "preview": "codec"
+    }
+  },
+  "qrCode": {
+    "path": "/qr-code",
+    "title": "二维码",
+    "navTitle": "二维码",
+    "category": "编码处理",
+    "icon": "qr",
+    "homeCard": {
+      "order": 5,
+      "title": "二维码",
+      "subtitle": "生成 · 下载 · 图片解析",
+      "preview": "qr"
+    }
+  },
+  "mermaid": {
+    "path": "/mermaid",
+    "title": "Mermaid / Markdown 渲染",
+    "navTitle": "Mermaid / MD",
+    "category": "编码处理",
+    "icon": "diagram",
+    "iconFile": "diagram.png",
+    "monaco": "keep-mounted",
+    "homeCard": {
+      "order": 7,
+      "title": "Mermaid / Markdown",
+      "subtitle": "流程图 · 文档 · 公式",
+      "preview": "diagram"
+    }
+  },
+  "timestamp": {
+    "path": "/timestamp",
+    "title": "时间戳转换",
+    "navTitle": "时间戳",
+    "category": "时间工具",
+    "icon": "clock",
+    "iconFile": "clock.png",
+    "homeCard": {
+      "order": 6,
+      "title": "时间戳转换",
+      "subtitle": "秒 · 毫秒 · 日期时间",
+      "preview": "timestamp"
+    }
+  },
+  "regex": {
+    "path": "/regex",
+    "title": "正则表达式",
+    "navTitle": "正则",
+    "category": "编码处理",
+    "icon": "regex",
+    "iconFile": "regex.png",
+    "homeCard": {
+      "order": 8,
+      "title": "正则表达式",
+      "subtitle": "匹配 · 替换 · 分割",
+      "preview": "regex"
+    }
+  },
+  "lottie": {
+    "path": "/lottie",
+    "title": "Lottie 动画播放器",
+    "navTitle": "Lottie",
+    "category": "多媒体工具",
+    "icon": "animation",
+    "iconFile": "lottie.png",
+    "monaco": "on-demand",
+    "homeCard": {
+      "order": 9,
+      "title": "Lottie 动画",
+      "subtitle": "URL · JSON · 播放控制",
+      "preview": "lottie"
+    }
+  }
+}

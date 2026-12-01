@@ -15,10 +15,10 @@ vi.mock('./components/AppShell', async () => {
 })
 vi.mock('./tools/registry', () => ({ tools: [
   { path: '/', component: () => <div>home page</div> },
-  { path: '/json', component: () => <div>json page</div> },
-  { path: '/mermaid', component: () => <input aria-label="Mermaid draft" /> },
+  { path: '/json', monaco: 'keep-mounted', component: () => <div>json page</div> },
+  { path: '/mermaid', monaco: 'keep-mounted', component: () => <input aria-label="Mermaid draft" /> },
   { path: '/timestamp', component: () => <div>timestamp page</div> },
-  { path: '/lottie', component: () => <div>lottie page</div> },
+  { path: '/lottie', monaco: 'on-demand', component: () => <div>lottie page</div> },
 ] }))
 beforeEach(() => { setupMonaco.mockReset(); setupMonaco.mockResolvedValue(undefined); routerState.path = '/' })
 afterEach(() => vi.unstubAllGlobals())

@@ -151,10 +151,16 @@ const openFullscreen = (svg: SVGSVGElement) => {
     zoomLabel.textContent = `${zoom}%`
   })
   const detachDrag = attachDragPan(body)
+  const previousOverflow = document.body.style.overflow
+  const routePanel = svg.closest('.tool-route-panel')
+  let closed = false
 
   const close = () => {
+    if (closed) return
+    closed = true
     window.removeEventListener('keydown', onKeyDown)
-    document.body.style.overflow = ''
+    document.body.style.overflow = previousOverflow
+    routeObserver?.disconnect()
     detachDrag()
     overlay.remove()
   }
@@ -163,6 +169,10 @@ const openFullscreen = (svg: SVGSVGElement) => {
     if (event.key === 'Escape') close()
   }
   window.addEventListener('keydown', onKeyDown)
+  const routeObserver = routePanel ? new MutationObserver(() => {
+    if (routePanel.getAttribute('aria-hidden') === 'true') close()
+  }) : null
+  if (routePanel) routeObserver?.observe(routePanel, { attributes: true, attributeFilter: ['aria-hidden'] })
 
   zoomControls.appendChild(createButton('−', t("缩小图表"), 'btn-small mermaid-zoom-button', zoomView.zoomOut))
   zoomControls.appendChild(zoomLabel)
@@ -178,6 +188,7 @@ const openFullscreen = (svg: SVGSVGElement) => {
 
   // 锁定背景滚动
   document.body.style.overflow = 'hidden'
+  return close
 }
 
 /**
@@ -221,10 +232,17 @@ export const enhanceMermaidBlock = (block: HTMLElement): (() => void) => {
   zoomControls.appendChild(zoomLabel)
   zoomControls.appendChild(createButton('+', t("放大图表"), 'btn-small mermaid-zoom-button', zoomView.zoomIn))
 
-  const fullscreenButton = createButton('⛶', t("全屏查看"), 'btn-small btn-fullscreen', () => openFullscreen(svg))
+  let closeFullscreen: (() => void) | undefined
+  const fullscreenButton = createButton('⛶', t("全屏查看"), 'btn-small btn-fullscreen', () => {
+    closeFullscreen?.()
+    closeFullscreen = openFullscreen(svg)
+  })
 
   toolbar.appendChild(zoomControls)
   toolbar.appendChild(fullscreenButton)
 
-  return detachDrag
+  return () => {
+    detachDrag()
+    closeFullscreen?.()
+  }
 }

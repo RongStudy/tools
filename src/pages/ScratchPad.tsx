@@ -2,7 +2,7 @@ import { t, useLocale } from '../i18n'
 import EditorStatusBar from '../components/EditorStatusBar'
 import DocumentTab from '../components/DocumentTab'
 import { useDetectedLanguages } from '../hooks/useDetectedLanguages'
-import { useDraftPersistence } from '../hooks/useDraftPersistence'
+import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
 import { useMemo, useState, useCallback, useEffect, useRef, type ChangeEvent } from 'react'
 import Editor from '@monaco-editor/react'
 import EditorLanguageTools, { type EditorLanguageBinding } from '../components/EditorLanguageTools'
@@ -15,7 +15,6 @@ import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import { useToast } from '../components/toastContext'
 import { useAppTheme } from '../themeContext'
 import { writeTextToClipboard } from '../utils/clipboard'
-import { readExpiringStorage } from '../utils/expiringStorage'
 import { formatCurl, isCurlCommand } from '../utils/curlFormatter'
 import { openLocalFile, supportsFileWriteback, type OpenLocalFile } from '../utils/localFile'
 import { useLocalFiles } from '../hooks/useLocalFiles'
@@ -170,9 +169,8 @@ const normalizeFontSize = (fontSize: unknown): number => {
   return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(fontSize)))
 }
 
-const readScratchPadDraft = (): ScratchPadDraft => {
+const normalizeScratchPadDraft = (savedDraft: unknown): ScratchPadDraft => {
   const defaultDraft = { ...DEFAULT_SCRATCH_PAD_DRAFT, documents: DEFAULT_SCRATCH_PAD_DRAFT.documents.map((document) => ({ ...document, name: t("文本 {value0}", { value0: 1 }) })) }
-  const savedDraft = readExpiringStorage<unknown>(SCRATCH_PAD_DRAFT_KEY)
   if (!savedDraft || typeof savedDraft !== 'object') return defaultDraft
 
   const draft = savedDraft as Partial<ScratchPadDraft> & Partial<LegacyScratchPadDraft>
@@ -206,7 +204,7 @@ const readScratchPadDraft = (): ScratchPadDraft => {
 const ScratchPad = () => {
   useLocale()
   const { monacoTheme } = useAppTheme()
-  const [initialDraft] = useState(readScratchPadDraft)
+  const [{ draft: initialDraft, serialized: initialSnapshot }] = useState(() => readInitialDraft(SCRATCH_PAD_DRAFT_KEY, normalizeScratchPadDraft))
   const [documents, setDocuments] = useState(initialDraft.documents)
   const [activeDocumentId, setActiveDocumentId] = useState(initialDraft.activeDocumentId)
   const [fontSize, setFontSize] = useState(initialDraft.fontSize)
@@ -238,7 +236,20 @@ const ScratchPad = () => {
   const { showToast } = useToast()
 
   const draft = useMemo(() => ({ activeDocumentId, documents, fontSize }), [activeDocumentId, documents, fontSize])
-  const clearSavedDraft = useDraftPersistence(SCRATCH_PAD_DRAFT_KEY, draft)
+  const clearSavedDraft = useDraftPersistence(SCRATCH_PAD_DRAFT_KEY, draft, draft, {
+    initialSnapshot,
+    restore: (saved) => {
+      const next = normalizeScratchPadDraft(saved)
+      const paneIds = new Set(next.documents.flatMap(({ panes }) => panes.map(({ id }) => id)))
+      const removedFiles = Object.keys(localFiles.files).filter((id) => !paneIds.has(id))
+      if (removedFiles.length) localFiles.remove(...removedFiles)
+      pendingLoads.current.clear()
+      setDocuments(next.documents)
+      setActiveDocumentId(next.activeDocumentId)
+      setFontSize(next.fontSize)
+      setSaveRequest(null)
+    },
+  })
 
   useEscapeToClose(isFullscreen, () => setIsFullscreen(false))
 

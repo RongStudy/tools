@@ -24,9 +24,10 @@ jobs:
           node-version: 24
           cache: 'npm'
 
-      - name: 3. 安装依赖并打包 Web 产物
+      - name: 3. 安装依赖、运行前端测试并打包 Web 产物
         run: |
           npm ci
+          npm test
           npm run build:web
 
       - name: 4. 上传打包产物

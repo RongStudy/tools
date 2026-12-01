@@ -1,27 +1,8 @@
 import { t, useLocale } from '../i18n'
 import { Link } from 'react-router-dom'
 import ToolIcon from '../components/ToolIcon'
-import jsonIcon from '../assets/tool-icons/json.png'
-import diffIcon from '../assets/tool-icons/diff.png'
-import regexIcon from '../assets/tool-icons/regex.png'
-import codecIcon from '../assets/tool-icons/codec.png'
-import clockIcon from '../assets/tool-icons/clock.png'
-import diagramIcon from '../assets/tool-icons/diagram.png'
-import noteIcon from '../assets/tool-icons/note.png'
-import lottieIcon from '../assets/tool-icons/lottie.png'
+import { homeCards } from '../tools/catalog'
 import './Home.css'
-
-const toolLinks = [
-  { path: '/json', title: 'JSON 格式化', meta: '格式化 · 压缩 · 转义', icon: jsonIcon, preview: 'json' },
-  { path: '/scratch-pad', title: '临时文本', meta: '多标签 · 分栏 · 自动识别', icon: noteIcon, preview: 'note' },
-  { path: '/code-diff', title: '代码对比', meta: '分栏对比 · 统一视图', icon: diffIcon, preview: 'diff' },
-  { path: '/url-codec', title: '编解码', meta: 'URL · Base64 · Unicode', icon: codecIcon, preview: 'codec' },
-  { path: '/qr-code', title: '二维码', meta: '生成 · 下载 · 图片解析', icon: undefined, preview: 'qr' },
-  { path: '/timestamp', title: '时间戳转换', meta: '秒 · 毫秒 · 日期时间', icon: clockIcon, preview: 'timestamp' },
-  { path: '/mermaid', title: 'Mermaid / Markdown', meta: '流程图 · 文档 · 公式', icon: diagramIcon, preview: 'diagram' },
-  { path: '/regex', title: '正则表达式', meta: '匹配 · 替换 · 分割', icon: regexIcon, preview: 'regex' },
-  { path: '/lottie', title: 'Lottie 动画', meta: 'URL · JSON · 播放控制', icon: lottieIcon, preview: 'lottie' },
-]
 
 const ToolPreview = ({ type }: { type: string }) => {
   useLocale()
@@ -56,11 +37,11 @@ const Home = () => {
       <div className="home-shortcut"><span>{t("快速切换工具")}</span><kbd>⌘ / Ctrl</kbd><kbd>K</kbd></div>
     </header>
     <div className="home-tool-grid" aria-label={t("常用工具")}>
-      {toolLinks.map((tool) => (
+      {homeCards.map((tool) => (
         <Link key={tool.path} to={tool.path} className={`home-tool-card home-tool-${tool.preview}`} aria-label={t(tool.title)}>
           <div className="home-card-heading">
-            <span className="home-tool-icon"><ToolIcon name={tool.preview === 'qr' ? 'qr' : undefined} src={tool.icon} /></span>
-            <div className="home-card-copy"><h3>{t(tool.title)}</h3><p>{t(tool.meta)}</p></div>
+            <span className="home-tool-icon"><ToolIcon name={tool.icon} src={tool.iconSrc} /></span>
+            <div className="home-card-copy"><h3>{t(tool.title)}</h3><p>{t(tool.subtitle)}</p></div>
             <span className="home-tool-arrow" aria-hidden="true">›</span>
           </div>
           <div className="home-tool-preview" aria-hidden="true"><ToolPreview type={tool.preview} /></div>

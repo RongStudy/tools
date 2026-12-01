@@ -3,7 +3,7 @@ import EditorStatusBar from '../components/EditorStatusBar'
 import DocumentTab from '../components/DocumentTab'
 import EditorLanguageTools, { type EditorLanguageBinding } from '../components/EditorLanguageTools'
 import { languageEditorOptions } from '../monaco/languageCapabilities'
-import { useDraftPersistence } from '../hooks/useDraftPersistence'
+import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import { DiffEditor } from '@monaco-editor/react'
 import { diffLines, diffTrimmedLines } from 'diff'
@@ -16,7 +16,6 @@ import { useDiffEditor } from '../hooks/useDiffEditor'
 import { modelPath, useMonacoModels } from '../hooks/useMonacoModels'
 import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import { writeTextToClipboard } from '../utils/clipboard'
-import { readExpiringStorage } from '../utils/expiringStorage'
 import { openLocalFile, supportsFileWriteback, type OpenLocalFile } from '../utils/localFile'
 import { useLocalFiles } from '../hooks/useLocalFiles'
 import LocalFileSave from '../components/LocalFileSave'
@@ -95,9 +94,8 @@ const isCodeDiffDocument = (value: unknown): value is CodeDiffDocument => {
     && typeof document.ignoreWhitespace === 'boolean'
 }
 
-const readCodeDiffDraft = (): CodeDiffDraft => {
+const normalizeCodeDiffDraft = (savedDraft: unknown): CodeDiffDraft => {
   const defaultDraft = { ...DEFAULT_CODE_DIFF_DRAFT, documents: DEFAULT_CODE_DIFF_DRAFT.documents.map((document) => ({ ...document, name: t("对比 {value0}", { value0: 1 }) })) }
-  const savedDraft = readExpiringStorage<unknown>(CODE_DIFF_DRAFT_KEY)
   if (!savedDraft || typeof savedDraft !== 'object') return defaultDraft
 
   const draft = savedDraft as Partial<CodeDiffDraft & LegacyCodeDiffDraft>
@@ -142,7 +140,7 @@ const readCodeDiffDraft = (): CodeDiffDraft => {
 const CodeDiff = () => {
   useLocale()
   const { monacoTheme } = useAppTheme()
-  const [initialDraft] = useState(readCodeDiffDraft)
+  const [{ draft: initialDraft, serialized: initialSnapshot }] = useState(() => readInitialDraft(CODE_DIFF_DRAFT_KEY, normalizeCodeDiffDraft))
   const [documents, setDocuments] = useState(initialDraft.documents)
   const [activeDocumentId, setActiveDocumentId] = useState(initialDraft.activeDocumentId)
   const activeDocument = documents.find((document) => document.id === activeDocumentId) ?? documents[0]
@@ -178,6 +176,7 @@ const CodeDiff = () => {
     return () => requests.clear()
   }, [])
   const [languageBindings, setLanguageBindings] = useState<{ original: EditorLanguageBinding; modified: EditorLanguageBinding }>()
+  const editorKey = viewMode === 'split' || originalCode || modifiedCode ? `${activeDocument.id}-${viewMode}` : null
   const {
     handleEditorMount,
     navigateToNextDiff,
@@ -185,13 +184,37 @@ const CodeDiff = () => {
     getDiffCount,
     ensureEditable,
     setEditorCallbacks,
-  } = useDiffEditor(activeDocument.id)
+    discardViewState,
+  } = useDiffEditor(activeDocument.id, editorKey)
   const { showToast } = useToast()
 
   useEscapeToClose(isFullscreen, () => setIsFullscreen(false))
 
   const draft = useMemo(() => ({ activeDocumentId, documents, languageDetectionVersion: 1 }), [activeDocumentId, documents])
-  const clearSavedDraft = useDraftPersistence(CODE_DIFF_DRAFT_KEY, draft)
+  const clearSavedDraft = useDraftPersistence(CODE_DIFF_DRAFT_KEY, draft, draft, {
+    initialSnapshot,
+    restore: (saved) => {
+      const next = normalizeCodeDiffDraft(saved)
+      const nextDocuments = new Map(next.documents.map((document) => [document.id, document]))
+      const detachedFiles: string[] = []
+      for (const document of documents) {
+        const incoming = nextDocuments.get(document.id)
+        if (!incoming) discardViewState(document.id)
+        if (incoming?.originalFileName !== document.originalFileName || incoming?.originalCode !== document.originalCode) {
+          detachedFiles.push(`${document.id}/original`)
+        }
+        if (incoming?.modifiedFileName !== document.modifiedFileName || incoming?.modifiedCode !== document.modifiedCode) {
+          detachedFiles.push(`${document.id}/modified`)
+        }
+      }
+      if (detachedFiles.length) localFiles.remove(...detachedFiles)
+      pendingLoads.current.clear()
+      // A controlled DiffEditor prop update emits Monaco change events too.
+      setEditorCallbacks({})
+      setDocuments(next.documents)
+      selectDocument(nextDocuments.get(next.activeDocumentId) ?? next.documents[0])
+    },
+  })
 
   const updateActiveDocument = useCallback((updates: Partial<Omit<CodeDiffDocument, 'id' | 'name'>>) => {
     setDocuments((currentDocuments) => currentDocuments.map((document) => (
@@ -355,6 +378,7 @@ const CodeDiff = () => {
   }
 
   const closeDocument = (documentId: string) => {
+    discardViewState(documentId)
     pendingLoads.current.delete(`${documentId}/original`)
     pendingLoads.current.delete(`${documentId}/modified`)
     localFiles.remove(`${documentId}/original`, `${documentId}/modified`)
@@ -380,7 +404,7 @@ const CodeDiff = () => {
       onOriginalChange: handleOriginalChange,
       onModifiedChange: handleModifiedChange,
     })
-  }, [handleOriginalChange, handleModifiedChange, setEditorCallbacks])
+  }, [editorContent, handleOriginalChange, handleModifiedChange, setEditorCallbacks])
 
   // 确保编辑器可编辑（当内容变化时）
   useEffect(() => {
@@ -612,7 +636,7 @@ const CodeDiff = () => {
             {renderLanguageTools()}
             <div className="diff-editor-body">
               <DiffEditor
-                key={`${activeDocument.id}-split`}
+                key={editorKey}
                 height="100%"
                 originalLanguage={originalLanguage}
                 modifiedLanguage={modifiedLanguage}
@@ -646,9 +670,9 @@ const CodeDiff = () => {
           >
             {renderLanguageTools()}
             <div className="diff-editor-body">
-              {originalCode || modifiedCode ? (
+              {editorKey ? (
                 <DiffEditor
-                  key={`${activeDocument.id}-unified`}
+                  key={editorKey}
                   height="100%"
                   originalLanguage={originalLanguage}
                   modifiedLanguage={modifiedLanguage}

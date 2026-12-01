@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  getMermaidBlockSource,
   markdownExportBaseStyles,
   renderMarkdown,
   DEFAULT_MARKDOWN_CODE,
@@ -8,39 +7,39 @@ import {
 
 describe('renderMarkdown', () => {
   it('渲染标题与列表', () => {
-    const html = renderMarkdown('# 标题\n\n- 一\n- 二')
+    const { html } = renderMarkdown('# 标题\n\n- 一\n- 二')
     expect(html).toContain('<h1')
     expect(html).toContain('<li>一</li>')
     expect(html).toContain('<li>二</li>')
   })
 
   it('渲染 GFM 表格', () => {
-    const html = renderMarkdown('| a | b |\n| --- | --- |\n| 1 | 2 |')
+    const { html } = renderMarkdown('| a | b |\n| --- | --- |\n| 1 | 2 |')
     expect(html).toContain('<table>')
     expect(html).toContain('<th>a</th>')
     expect(html).toContain('<td>1</td>')
   })
 
   it('渲染行内与块级 LaTeX 公式', () => {
-    const html = renderMarkdown('行内公式：$E = mc^2$\n\n$$\n\\int_0^1 x\\,dx\n$$')
+    const { html } = renderMarkdown('行内公式：$E = mc^2$\n\n$$\n\\int_0^1 x\\,dx\n$$')
     expect(html).toContain('class="katex"')
     expect(html).toContain('katex-display')
   })
 
   it('代码块语法高亮', () => {
-    const html = renderMarkdown('```ts\nconst a: number = 1\n```')
+    const { html } = renderMarkdown('```ts\nconst a: number = 1\n```')
     expect(html).toContain('hljs')
     expect(html).toContain('language-ts')
   })
 
   it('移除危险 HTML', () => {
-    const html = renderMarkdown('<script>alert(1)</script>\n\n**safe**')
+    const { html } = renderMarkdown('<script>alert(1)</script>\n\n**safe**')
     expect(html).not.toContain('<script')
     expect(html).toContain('<strong>safe</strong>')
   })
 
   it('注释中的 Mermaid 箭头不会提前结束隐藏模板', () => {
-    const html = renderMarkdown([
+    const { html } = renderMarkdown([
       '# 正式正文',
       '',
       '<!-- 以下为模板骨架，不构成正文。',
@@ -69,7 +68,7 @@ describe('renderMarkdown', () => {
   })
 
   it('保持普通、行内和连续注释的结束位置', () => {
-    const html = renderMarkdown([
+    const { html } = renderMarkdown([
       '<!-- 注释一 -->',
       '',
       '正文 <!-- 行内注释 --> 保留',
@@ -87,7 +86,7 @@ describe('renderMarkdown', () => {
   })
 
   it.each(['```', '~~~~'])('注释中的 %s 围栏保留箭头，较短围栏不结束代码块', (fence) => {
-    const html = renderMarkdown([
+    const { html } = renderMarkdown([
       '<!-- 隐藏模板',
       `${fence}mermaid`,
       'A --> B',
@@ -103,33 +102,35 @@ describe('renderMarkdown', () => {
   })
 
   it('代码示例中的 HTML 注释保持为代码，不被隐藏', () => {
-    const html = renderMarkdown('```text\n<!-- 示例\nA --> B\n-->\n```\n\n`<!-- 行内代码 -->`')
+    const { html } = renderMarkdown('```text\n<!-- 示例\nA --> B\n-->\n```\n\n`<!-- 行内代码 -->`')
     expect(html).toContain('&lt;!-- 示例')
     expect(html).toContain('A --&gt; B')
     expect(html).toContain('<code>&lt;!-- 行内代码 --&gt;</code>')
   })
 
   it('未闭合注释隐藏至文档末尾，独立结束符可关闭未闭合围栏', () => {
-    expect(renderMarkdown('# 正文\n\n<!-- 隐藏\n```mermaid\nA --> B')).toBe('<h1>正文</h1>\n')
-    expect(renderMarkdown('<!-- 隐藏\n```mermaid\nA --> B\n-->\n\n保留')).toBe('<p>保留</p>\n')
+    expect(renderMarkdown('# 正文\n\n<!-- 隐藏\n```mermaid\nA --> B').html).toBe('<h1>正文</h1>\n')
+    expect(renderMarkdown('<!-- 隐藏\n```mermaid\nA --> B\n-->\n\n保留').html).toBe('<p>保留</p>\n')
   })
 
-  it('mermaid 代码块输出占位容器，源码存于模块暂存区', () => {
+  it('mermaid 代码块输出占位容器，源码只属于本次预览', () => {
     const source = 'flowchart LR\n  A --> B\n  B --> C'
-    const html = renderMarkdown('```mermaid\n' + source + '\n```')
+    const { html, mermaidBlockSources } = renderMarkdown('```mermaid\n' + source + '\n```')
     expect(html).toContain('mermaid-block')
     expect(html).toContain('正在渲染图表')
 
-    // 从占位容器 id 反查暂存区中的原始源码（未被 DOMPurify 剥离）
-    const idMatch = html.match(/id="(mmb-\d+)"/)
-    expect(idMatch).not.toBeNull()
-    expect(getMermaidBlockSource(idMatch![1])).toBe(source)
+    const preview = document.createElement('div')
+    preview.innerHTML = html
+    const block = preview.querySelector('.mermaid-block')
+    expect(block).not.toBeNull()
+    expect(mermaidBlockSources.get(block!.id)).toBe(source)
+    expect(renderMarkdown('# 新预览').mermaidBlockSources.size).toBe(0)
     expect(html).not.toContain('language-mermaid')
   })
 
   it('默认示例包含各类型内容且可渲染', () => {
     expect(DEFAULT_MARKDOWN_CODE).not.toMatch(/[\u3400-\u9fff]/u)
-    const html = renderMarkdown(DEFAULT_MARKDOWN_CODE)
+    const { html } = renderMarkdown(DEFAULT_MARKDOWN_CODE)
     expect(html).toContain('<h1')
     expect(html).toContain('<table>')
     expect(html).toContain('katex')

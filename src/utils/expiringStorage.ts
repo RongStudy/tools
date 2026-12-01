@@ -72,7 +72,7 @@ export const removeExpiringStorage = (key: string): boolean => {
   }
 }
 
-export const readExpiringStorage = <T>(key: string): T | null => {
+export const readExpiringStorageSnapshot = <T>(key: string): { serialized: string; value: T } | null => {
   const storage = getLocalStorage()
   if (!storage) return null
 
@@ -86,29 +86,36 @@ export const readExpiringStorage = <T>(key: string): T | null => {
       return null
     }
 
-    return payload.value as T
+    return { serialized: rawValue, value: payload.value as T }
   } catch {
-    storage.removeItem(key)
+    removeExpiringStorage(key)
     return null
   }
 }
 
-export const writeExpiringStorage = <T>(
+export const readExpiringStorage = <T>(key: string): T | null => readExpiringStorageSnapshot<T>(key)?.value ?? null
+
+export const writeExpiringStorageSnapshot = <T>(
   key: string,
   value: T,
   ttlMs = getDraftRetentionDays() * DAY_IN_MS
-) => {
+): string | null => {
   const storage = getLocalStorage()
-  if (!storage) return false
+  if (!storage) return null
 
   try {
     const payload: ExpiringStoragePayload<T> = {
       value,
       expiresAt: Date.now() + ttlMs,
     }
-    storage.setItem(key, JSON.stringify(payload))
-    return true
+    const serialized = JSON.stringify(payload)
+    storage.setItem(key, serialized)
+    return serialized
   } catch {
-    return false
+    return null
   }
 }
+
+export const writeExpiringStorage = <T>(key: string, value: T, ttlMs?: number) => (
+  writeExpiringStorageSnapshot(key, value, ttlMs) !== null
+)

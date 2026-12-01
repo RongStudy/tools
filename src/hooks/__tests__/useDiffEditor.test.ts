@@ -38,6 +38,7 @@ describe('useDiffEditor', () => {
       getOriginalEditor: vi.fn(() => originalEditor),
       getModifiedEditor: vi.fn(() => modifiedEditor),
       getLineChanges: vi.fn(() => diffChanges),
+      updateOptions: vi.fn(),
       onDidUpdateDiff: vi.fn((callback: () => void) => {
         onDidUpdateDiff = callback
         return createDisposable()
@@ -77,6 +78,7 @@ describe('useDiffEditor', () => {
       getOriginalEditor: vi.fn(() => originalEditor),
       getModifiedEditor: vi.fn(() => modifiedEditor),
       getLineChanges: vi.fn(() => []),
+      updateOptions: vi.fn(),
       onDidUpdateDiff: vi.fn(() => createDisposable()),
     } as unknown as MonacoDiffEditor
 
@@ -114,6 +116,7 @@ describe('useDiffEditor', () => {
       getOriginalEditor: vi.fn(() => originalEditor),
       getModifiedEditor: vi.fn(() => modifiedEditor),
       getLineChanges: vi.fn(() => []),
+      updateOptions: vi.fn(),
       onDidUpdateDiff: vi.fn(() => createDisposable()),
     } as unknown as MonacoDiffEditor
     const staleOriginalChange = vi.fn()
@@ -178,5 +181,53 @@ describe('useDiffEditor', () => {
     expect(updateOptions).toHaveBeenCalledWith(expect.objectContaining({
       splitViewDefaultRatio: 0.51,
     }))
+  })
+
+  it('切换编辑器时先释放旧组件和监听器，并只保留打开标签的视图状态', () => {
+    const scrollListener = createDisposable()
+    let onScroll: (() => void) | undefined
+    const originalEditor = {
+      ...createCodeEditor(),
+      onDidScrollChange: vi.fn((callback: () => void) => {
+        onScroll = callback
+        return scrollListener
+      }),
+    }
+    const viewState = { original: {}, modified: {} }
+    const editor = {
+      getOriginalEditor: () => originalEditor,
+      getModifiedEditor: createCodeEditor,
+      getLineChanges: () => [],
+      onDidUpdateDiff: createDisposable,
+      updateOptions: vi.fn(),
+      saveViewState: () => viewState,
+      restoreViewState: vi.fn(),
+    }
+    const diffEditor = editor as unknown as MonacoDiffEditor
+    const { result, rerender } = renderHook(
+      ({ tab, key }) => useDiffEditor(tab, key),
+      { initialProps: { tab: 'first', key: 'first-split' } },
+    )
+    act(() => result.current.handleEditorMount(diffEditor, {}))
+    onScroll?.()
+
+    rerender({ tab: 'second', key: 'second-split' })
+    expect(scrollListener.dispose).toHaveBeenCalledOnce()
+    expect(editor.updateOptions).toHaveBeenCalledWith({
+      renderGutterMenu: false,
+      renderSideBySide: false,
+      renderOverviewRuler: false,
+    })
+
+    rerender({ tab: 'first', key: 'first-unified' })
+    act(() => result.current.handleEditorMount(diffEditor, {}))
+    expect(editor.restoreViewState).toHaveBeenCalledWith(viewState)
+
+    result.current.discardViewState('first')
+    rerender({ tab: 'second', key: 'second-split' })
+    editor.restoreViewState.mockClear()
+    rerender({ tab: 'first', key: 'first-split' })
+    act(() => result.current.handleEditorMount(diffEditor, {}))
+    expect(editor.restoreViewState).not.toHaveBeenCalled()
   })
 })

@@ -57,20 +57,32 @@ export function dateTimeToTimestamp(
 }
 
 export function formatDateInTimeZone(date: Date, timeZone = DEFAULT_TIME_ZONE): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
+  const parts = getTimeZoneFormatter(timeZone).formatToParts(date)
+  const fields = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+  const year = getCalendarYear(fields)
+  const yearText = `${year < 0 ? '-' : ''}${String(Math.abs(year)).padStart(4, '0')}`
+  return `${yearText}-${fields.month}-${fields.day} ${fields.hour}:${fields.minute}:${fields.second}`
+}
+
+const formatters = new Map<string, Intl.DateTimeFormat>()
+
+function getTimeZoneFormatter(timeZone: string): Intl.DateTimeFormat {
+  const existing = formatters.get(timeZone)
+  if (existing) return existing
+
+  const formatter = new Intl.DateTimeFormat('en-CA', {
     timeZone,
+    era: 'short',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    hour12: false,
     hourCycle: 'h23',
-  }).formatToParts(date)
-
-  const partMap = Object.fromEntries(parts.map((part) => [part.type, part.value]))
-  return `${partMap.year}-${partMap.month}-${partMap.day} ${partMap.hour}:${partMap.minute}:${partMap.second}`
+  })
+  formatters.set(timeZone, formatter)
+  return formatter
 }
 
 type DateTimeParts = {
@@ -102,14 +114,7 @@ function parseDateTimeParts(value: string): DateTimeParts {
     second: Number(second),
   }
 
-  const utcDate = new Date(Date.UTC(
-    parsed.year,
-    parsed.month - 1,
-    parsed.day,
-    parsed.hour,
-    parsed.minute,
-    parsed.second,
-  ))
+  const utcDate = new Date(asUtcMilliseconds(parsed))
 
   if (
     utcDate.getUTCFullYear() !== parsed.year ||
@@ -125,54 +130,43 @@ function parseDateTimeParts(value: string): DateTimeParts {
   return parsed
 }
 
-function getUtcMillisecondsForTimeZone(parts: DateTimeParts, timeZone: string): number {
-  let utcMilliseconds = Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour,
-    parts.minute,
-    parts.second,
-  )
-
-  // Apply offset twice to settle across daylight-saving transitions.
-  for (let index = 0; index < 2; index += 1) {
-    const offset = getTimeZoneOffsetMilliseconds(new Date(utcMilliseconds), timeZone)
-    utcMilliseconds = Date.UTC(
-      parts.year,
-      parts.month - 1,
-      parts.day,
-      parts.hour,
-      parts.minute,
-      parts.second,
-    ) - offset
-  }
-
-  return utcMilliseconds
+function asUtcMilliseconds({ year, month, day, hour, minute, second }: DateTimeParts): number {
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  date.setUTCHours(hour, minute, second, 0)
+  return date.getTime()
 }
 
-function getTimeZoneOffsetMilliseconds(date: Date, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-    hourCycle: 'h23',
-  }).formatToParts(date)
+function getUtcMillisecondsForTimeZone(parts: DateTimeParts, timeZone: string): number {
+  const wallTime = asUtcMilliseconds(parts)
+  const formatter = getTimeZoneFormatter(timeZone)
+  const day = 24 * 60 * 60 * 1000
+  // Sample offsets on both sides of a possible clock change, then verify each candidate.
+  const offsets = new Set([-day, 0, day].map((delta) => {
+    const sample = wallTime + delta
+    return asLocalMilliseconds(sample, formatter) - sample
+  }))
+  const candidates = [...offsets].map((offset) => wallTime - offset)
+    .filter((timestamp) => asLocalMilliseconds(timestamp, formatter) === wallTime)
 
-  const partMap = Object.fromEntries(parts.map((part) => [part.type, part.value]))
-  const asUtc = Date.UTC(
-    Number(partMap.year),
-    Number(partMap.month) - 1,
-    Number(partMap.day),
-    Number(partMap.hour),
-    Number(partMap.minute),
-    Number(partMap.second),
-  )
+  if (!candidates.length) throw new Error(t("该时区不存在此本地时间，请检查时钟调整前后的时间"))
+  if (candidates.length > 1) throw new Error(t("该本地时间在此时区出现两次，请改用 UTC 输入"))
+  return candidates[0]
+}
 
-  return asUtc - date.getTime()
+function asLocalMilliseconds(timestamp: number, formatter: Intl.DateTimeFormat): number {
+  const fields = Object.fromEntries(formatter.formatToParts(timestamp).map(({ type, value }) => [type, value]))
+  return asUtcMilliseconds({
+    year: getCalendarYear(fields),
+    month: Number(fields.month),
+    day: Number(fields.day),
+    hour: Number(fields.hour),
+    minute: Number(fields.minute),
+    second: Number(fields.second),
+  })
+}
+
+function getCalendarYear(fields: Record<string, string>): number {
+  const year = Number(fields.year)
+  return fields.era === 'BC' ? 1 - year : year
 }

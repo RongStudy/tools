@@ -94,6 +94,7 @@ Windows 可在 PowerShell 中运行，例如：
 - 自动草稿默认开启，保存 **2 天**。在「设置 → 草稿保存」中可关闭自动保存或调整为 **1–365 天**。关闭后已有草稿仍按原时长保留。
 - 点击「保存草稿设置」后，从下一次自动保存起使用新时长，每次保存重新计时；过期草稿在下次读取时清除。
 - 自动草稿覆盖 JSON 格式化、代码对比、临时文本和 Mermaid / Markdown；其他工具不保证恢复输入内容。
+- 同一浏览器、同一站点的多个标签页会同步同一工具的已保存草稿。切回标签页时会读取最新版，本页有待保存的编辑时会先保留本页内容。
 - 在上述工具的选项菜单中选择「清除已保存草稿」，可删除该工具的本地草稿。当前编辑内容会保留，开启自动保存时，下次编辑后会重新保存。
 - 草稿、语言、主题和菜单顺序保存在当前浏览器本地，不会上传到云端或跨设备同步。
 - 清除网站数据会删除草稿。不同设备、浏览器、域名或端口使用不同的本地存储；需要长期留存的内容请导出文件备份。
@@ -193,7 +194,7 @@ Web 和 Chrome 共用页面、组件、工具注册表与测试，差异集中�
 | Monaco | 本地 ESM 与语言 Worker | 本地 ESM 与语言 Worker |
 
 - `@platform`、`@monaco-setup` alias 在编译期选择平台模块。
-- Web 构建根据 `src/tools/paths.json` 生成各工具的静态入口，支持在 GitHub Pages 上直接打开或刷新子页面；部署位置需与 `/tools/` 资源路径及路由前缀匹配。
+- Web 构建根据 `src/tools/catalog.json` 生成各工具的静态入口，支持在 GitHub Pages 上直接打开或刷新子页面；部署位置需与 `/tools/` 资源路径及路由前缀匹配。
 - Chrome 扩展采用 Manifest V3，构建时从 `package.json` 注入版本号。
 - Go 构建将 `dist/web` 复制到嵌入目录，并使用 `CGO_ENABLED=0` 交叉编译；生成的前端快照与 `dist/` 均不提交源码。
 - `.github/workflows/deploy.yml` 在推送 `main` 时分别部署 GitHub Pages、上传 Chrome 扩展和五个平台的 Go 构建产物。当前不包含 tag/Release 触发器或 Release 附件上传步骤。
@@ -233,10 +234,11 @@ Web 和 Chrome 共用页面、组件、工具注册表与测试，差异集中�
 新增工具页时：
 
 1. 在 `src/pages/` 下添加页面组件和样式，UI 遵循 [DESIGN.md](DESIGN.md)。
-2. 在 `src/tools/paths.json` 登记路径，并在 `src/tools/registry.tsx` 注册工具信息与组件。
-3. 复用 `ToolLayout`、`editor-panel`、`panel-header`、`panel-actions`、`btn` 等通用组件和样式。
-4. 新增界面文案使用 `src/i18n.ts` 的翻译函数，并维护 `src/locales/en.json`。
-5. 为新增行为补充测试，执行前端检查和两个 target 的构建；涉及 Go 启动器时再执行对应验证。
+2. 在 `src/tools/catalog.json` 登记唯一的路由、导航文案与图标。需要首页卡片时填写 `homeCard`，使用 Monaco 时填写 `monaco`。
+3. 在 `src/tools/registry.tsx` 用同一工具 ID 绑定懒加载页面。
+4. 复用 `ToolLayout`、`editor-panel`、`panel-header`、`panel-actions`、`btn` 等通用组件和样式。
+5. 新增界面文案使用 `src/i18n.ts` 的翻译函数，并维护 `src/locales/en.json`。
+6. 为新增行为补充测试，执行前端检查和两个 target 的构建；涉及 Go 启动器时再执行对应验证。
 
 ## 技术栈
 

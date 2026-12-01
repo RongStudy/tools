@@ -20,14 +20,13 @@ import type { editor as MonacoEditorNamespace } from 'monaco-editor'
 import { useToast } from '../components/toastContext'
 import { useAppTheme } from '../themeContext'
 import { writeTextToClipboard } from '../utils/clipboard'
-import { readExpiringStorage } from '../utils/expiringStorage'
 import {
   createJsonDocument,
   DEFAULT_JSON_DOCUMENT,
   normalizeJsonDocument,
   type JsonDocument,
 } from '../utils/jsonFormatter'
-import { useDraftPersistence } from '../hooks/useDraftPersistence'
+import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
 import { useJsonTasks } from '../hooks/useJsonTasks'
 import type { JsonOperation } from '../utils/jsonText'
 import type { MonacoEditor } from '../types/monaco'
@@ -54,8 +53,7 @@ const DEFAULT_JSON_FORMATTER_DRAFT: JsonFormatterDraft = {
   indentSize: 2,
 }
 
-const readJsonFormatterDraft = (): JsonFormatterDraft => {
-  const savedDraft = readExpiringStorage<unknown>(JSON_FORMATTER_DRAFT_KEY)
+const normalizeJsonFormatterDraft = (savedDraft: unknown): JsonFormatterDraft => {
   if (!savedDraft || typeof savedDraft !== 'object') return DEFAULT_JSON_FORMATTER_DRAFT
 
   const draft = savedDraft as Partial<JsonFormatterDraft & LegacyJsonFormatterDraft>
@@ -86,7 +84,7 @@ const readJsonFormatterDraft = (): JsonFormatterDraft => {
 const JsonFormatter = () => {
   useLocale()
   const { monacoTheme } = useAppTheme()
-  const [initialDraft] = useState(readJsonFormatterDraft)
+  const [{ draft: initialDraft, serialized: initialSnapshot }] = useState(() => readInitialDraft(JSON_FORMATTER_DRAFT_KEY, normalizeJsonFormatterDraft))
   const [documents, setDocuments] = useState(initialDraft.documents)
   const [activeDocumentId, setActiveDocumentId] = useState(initialDraft.activeDocumentId)
   const [indentSize, setIndentSize] = useState(initialDraft.indentSize)
@@ -126,20 +124,37 @@ const JsonFormatter = () => {
   }, [])
 
   const draft = useMemo(() => ({ activeDocumentId, documents, indentSize }), [activeDocumentId, documents, indentSize])
-  // Processing results can arrive after clearing a saved draft without a new edit.
-  const clearSavedDraft = useDraftPersistence(JSON_FORMATTER_DRAFT_KEY, draft, draftRevision)
-  const { process, cancel, busyIds } = useJsonTasks()
-
-  useEffect(() => {
-    // A page may have closed while its worker was still running. Resume those previews.
-    initialDraft.documents.filter((document) => document.input && !document.output && !document.error).forEach((document) => {
-      process(document.id, document.input, 'format', initialDraft.indentSize, (result) => {
+  const { process, cancel, reset, busyIds } = useJsonTasks()
+  const resumePreviews = useCallback((saved: JsonFormatterDraft) => {
+    for (const { id, input, output, error } of saved.documents) {
+      if (!input || output || error) continue
+      process(id, input, 'format', saved.indentSize, (result) => {
         setDocuments((current) => current.map((item) => (
-          item.id === document.id && item.input === document.input ? { ...item, ...result } : item
+          item.id === id && item.input === input ? { ...item, ...result } : item
         )))
       })
-    })
-  }, [initialDraft, process])
+    }
+  }, [process])
+
+  useEffect(() => {
+    // A page may have closed while its worker was still running.
+    resumePreviews(initialDraft)
+  }, [initialDraft, resumePreviews])
+
+  // Processing results can arrive after clearing a saved draft without a new edit.
+  const clearSavedDraft = useDraftPersistence(JSON_FORMATTER_DRAFT_KEY, draft, draftRevision, {
+    initialSnapshot,
+    restore: (saved) => {
+      const next = normalizeJsonFormatterDraft(saved)
+      reset()
+      setDocuments(next.documents)
+      setActiveDocumentId(next.activeDocumentId)
+      setIndentSize(next.indentSize)
+      setShowSchema(false)
+      setSaveRequest(null)
+      resumePreviews(next)
+    },
+  })
 
   const exitFullscreen = useCallback(() => {
     setFullscreenMode('none')

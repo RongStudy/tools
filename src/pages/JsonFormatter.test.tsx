@@ -85,6 +85,21 @@ describe('JsonFormatter', () => {
     expect(screen.getByLabelText('output-editor')).toHaveValue('{\n  "id": 9007199254740993\n}')
   })
 
+  it('同步仍在处理的草稿时补齐预览，且不回写接收到的快照', () => {
+    renderJsonFormatter()
+    const key = 'dev-tools:json-formatter:draft'
+    const snapshot = JSON.stringify({
+      value: { activeDocumentId: 'remote', indentSize: 4, documents: [{
+        id: 'remote', name: '远端文档', input: '{"id":9007199254740993}', output: '', error: '', splitRatio: 30,
+      }] }, expiresAt: Date.now() + 60_000,
+    })
+    localStorage.setItem(key, snapshot)
+    fireEvent(window, Object.assign(new Event('storage'), { key, newValue: snapshot, storageArea: localStorage }))
+    expect(screen.getByLabelText('output-editor')).toHaveValue('{\n    "id": 9007199254740993\n}')
+    fireEvent(window, new Event('pagehide'))
+    expect(localStorage.getItem(key)).toBe(snapshot)
+  })
+
   it('Schema 按文档保存，拒绝无效规则并可移除', () => {
     renderJsonFormatter()
     openOptions(/^选项/)

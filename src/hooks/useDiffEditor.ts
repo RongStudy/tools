@@ -1,5 +1,5 @@
 import { t, useLocale } from '../i18n'
-import { useRef, useEffect, useCallback, useState } from 'react'
+import { useRef, useEffect, useLayoutEffect, useCallback, useState } from 'react'
 import type { MonacoDiffEditor, MonacoEditor, DiffLineChange } from '../types/monaco'
 
 type DiffSide = 'original' | 'modified'
@@ -9,7 +9,7 @@ type DiffSide = 'original' | 'modified'
  * 封装 Monaco DiffEditor 的可编辑强制设置、事件监听、差异导航等功能
  * 修复了原实现中的内存泄漏和闭包问题
  */
-export function useDiffEditor(viewStateKey = 'default') {
+export function useDiffEditor(viewStateKey = 'default', editorKey: string | null = viewStateKey) {
   const locale = useLocale()
   const viewStatesRef = useRef(new Map<string, ReturnType<MonacoDiffEditor['saveViewState']>>())
   const diffEditorRef = useRef<MonacoDiffEditor | null>(null)
@@ -24,6 +24,24 @@ export function useDiffEditor(viewStateKey = 'default') {
     modified: 0,
   })
   const [diffCount, setDiffCount] = useState(0)
+
+  const disposeListeners = useCallback(() => {
+    const disposables = disposablesRef.current
+    disposablesRef.current = []
+    for (const disposable of disposables) {
+      try { disposable.dispose() } catch { /* 忽略已清理的监听器 */ }
+    }
+  }, [])
+
+  useLayoutEffect(() => () => {
+    const editor = diffEditorRef.current
+    diffEditorRef.current = null
+    disposeListeners()
+    // Monaco 0.57 can retain these widgets if the wrapper disposes the editor first.
+    editor?.updateOptions({ renderGutterMenu: false, renderSideBySide: false, renderOverviewRuler: false })
+  }, [editorKey, disposeListeners])
+
+  const discardViewState = (key: string) => viewStatesRef.current.delete(key)
 
   /** 强制设置编辑器为可编辑 */
   const forceEditable = useCallback((editor: MonacoDiffEditor) => {
@@ -146,11 +164,7 @@ export function useDiffEditor(viewStateKey = 'default') {
     if (!editor || isUnmountingRef.current) return
 
     try {
-      // 先清理之前的监听器
-      disposablesRef.current.forEach(disposable => {
-        try { disposable.dispose() } catch { /* 忽略 */ }
-      })
-      disposablesRef.current = []
+      disposeListeners()
 
       const modifiedEditor = editor.getModifiedEditor()
       const originalEditor = editor.getOriginalEditor()
@@ -226,7 +240,7 @@ export function useDiffEditor(viewStateKey = 'default') {
     } catch (error) {
       console.error('设置编辑器监听器失败:', error)
     }
-  }, [equalizeContentWidths, forceEditable, restoreCursorAfterChange, updateDiffCount])
+  }, [disposeListeners, equalizeContentWidths, forceEditable, restoreCursorAfterChange, updateDiffCount])
 
   /** 处理编辑器挂载 */
   const handleEditorMount = useCallback((editor: MonacoDiffEditor, callbacks: {
@@ -360,24 +374,10 @@ export function useDiffEditor(viewStateKey = 'default') {
     return () => clearTimeout(timer)
   }, [forceEditable])
 
-  // 组件挂载时重置卸载标志，卸载时清理所有资源
   useEffect(() => {
     isUnmountingRef.current = false
     return () => {
       isUnmountingRef.current = true
-
-      const disposables = [...disposablesRef.current]
-      disposablesRef.current = []
-
-      disposables.forEach(disposable => {
-        try {
-          if (disposable && typeof disposable.dispose === 'function') {
-            disposable.dispose()
-          }
-        } catch { /* 忽略清理错误 */ }
-      })
-
-      diffEditorRef.current = null
     }
   }, [])
 
@@ -389,5 +389,6 @@ export function useDiffEditor(viewStateKey = 'default') {
     getDiffCount,
     ensureEditable,
     setEditorCallbacks,
+    discardViewState,
   }
 }

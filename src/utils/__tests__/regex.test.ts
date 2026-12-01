@@ -39,6 +39,17 @@ describe('evaluateRegex', () => {
     expect(result.matches.map((match) => match.index)).toEqual([0, 1, 2])
   })
 
+  it.each(['gu', 'gv'])('零宽匹配使用 %s 时按 Unicode 码点推进', (flags) => {
+    const result = run({ pattern: '(?:)', flags, text: '😀', maxMatches: 2 })
+    expect(result.matches.map((match) => match.index)).toEqual([0, 2])
+    expect(result.truncated).toBe(false)
+  })
+
+  it('最后一个零宽匹配刚好达到上限时不标记为截断', () => {
+    expect(run({ pattern: '(?:)', flags: 'g', text: 'a', maxMatches: 2 }).truncated).toBe(false)
+    expect(run({ pattern: '(?:)', flags: 'g', text: 'ab', maxMatches: 2 }).truncated).toBe(true)
+  })
+
   it('限制匹配和分割结果数量', () => {
     const result = run({ pattern: '.', flags: 'g', text: 'abcdef', maxMatches: 3, splitLimit: 2 })
 

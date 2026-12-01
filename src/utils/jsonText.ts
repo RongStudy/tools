@@ -34,7 +34,12 @@ export const unescapeJson = (value: string): string => {
 }
 
 export const formatJsonString = (value: string, indentSize: number): string => {
-  const text = unescapeJson(value.trim())
+  const source = value.trim()
+  const decoded = unescapeJson(source).trim()
+  // Keep the existing convenience for escaped objects/arrays. A quoted primitive is already valid JSON.
+  const text = !source.startsWith('"') || (decoded.startsWith('{') || decoded.startsWith('[')) && isValidJson(decoded)
+    ? decoded
+    : source
   validate(text)
   const spaces = Math.max(0, Math.min(10, indentSize))
   if (spaces) return applyEdits(text, format(text, undefined, { insertSpaces: true, tabSize: spaces, eol: '\n' }))
@@ -44,6 +49,15 @@ export const formatJsonString = (value: string, indentSize: number): string => {
     parts.push(text.slice(scanner.getTokenOffset(), scanner.getTokenOffset() + scanner.getTokenLength()))
   }
   return parts.join('')
+}
+
+const isValidJson = (text: string) => {
+  try {
+    validate(text)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export type JsonOperation = 'format' | 'compress' | 'escape' | 'unescape'

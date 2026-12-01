@@ -1,10 +1,7 @@
 /**
  * 内容格式检测：区分 Mermaid 与 Markdown
  *
- * 纯前端实现。依据 Mermaid 语法规则：所有 Mermaid 图的第一个非空、非注释行
- * 必须是图类型关键字（如 flowchart、sequenceDiagram）。因此：
- * - 跳过空行与注释行（%% 开头）后，首行第一个 token 命中已知关键字 → Mermaid
- * - 其余情况一律视为 Markdown（Mermaid 缺少类型关键字本就无法渲染）
+ * 跳过 Mermaid 支持的开头 YAML front matter、空行和注释后，检查图类型关键字。
  */
 
 export type ContentFormat = 'mermaid' | 'markdown'
@@ -42,13 +39,15 @@ export const MERMAID_DIAGRAM_KEYWORDS = [
 ] as const
 
 const KEYWORD_SET = new Set<string>(MERMAID_DIAGRAM_KEYWORDS)
+const FRONT_MATTER = /^([ \t]*)---[ \t]*\r?\n(?:.*\r?\n)*?\1---[ \t]*\r?\n/
 
 /**
  * 根据内容判断渲染格式。
  * @returns 'mermaid' | 'markdown'；内容为空或只有注释时返回 null
  */
 export const detectFormat = (source: string): ContentFormat | null => {
-  for (const line of source.split('\n')) {
+  const frontMatter = FRONT_MATTER.exec(source)
+  for (const line of source.slice(frontMatter?.[0].length ?? 0).split('\n')) {
     const trimmed = line.trim()
     if (!trimmed || trimmed.startsWith('%%')) continue
 
@@ -56,5 +55,5 @@ export const detectFormat = (source: string): ContentFormat | null => {
     return KEYWORD_SET.has(firstToken) ? 'mermaid' : 'markdown'
   }
 
-  return null
+  return frontMatter ? 'markdown' : null
 }

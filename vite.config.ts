@@ -8,7 +8,7 @@ type BuildTarget = 'web' | 'chrome'
 
 const chromeDir = fileURLToPath(new URL('./chrome/', import.meta.url))
 const packageJsonPath = fileURLToPath(new URL('./package.json', import.meta.url))
-const toolPathsPath = fileURLToPath(new URL('./src/tools/paths.json', import.meta.url))
+const toolCatalogPath = fileURLToPath(new URL('./src/tools/catalog.json', import.meta.url))
 
 /** Chrome target 需要复制到产物根目录的扩展专属文件 */
 const chromeExtensionFiles = ['manifest.json', 'background.js', 'icon.png'] as const
@@ -27,8 +27,8 @@ const webRouteEntries = (): Plugin => ({
         this.error('Web route entries require a built index.html')
       }
 
-      const paths = JSON.parse(readFileSync(toolPathsPath, 'utf8')) as Record<string, string>
-      for (const path of Object.values(paths)) {
+      const catalog = JSON.parse(readFileSync(toolCatalogPath, 'utf8')) as Record<string, { path: string }>
+      for (const { path } of Object.values(catalog)) {
         if (path === '/') continue
         this.emitFile({
           type: 'asset',
