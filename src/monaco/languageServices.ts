@@ -1,7 +1,6 @@
 import { javascriptDefaults, typescriptDefaults, ModuleKind, ScriptTarget } from 'monaco-editor/languages/features/typescript/register'
 import { cssDefaults, scssDefaults, lessDefaults } from 'monaco-editor/languages/features/css/register'
 import { htmlDefaults } from 'monaco-editor/languages/features/html/register'
-import { jsonDefaults } from 'monaco-editor/languages/features/json/register'
 
 /** Configure local workers before any model requests its language service. */
 export const configureBuiltinLanguageServices = () => {
@@ -28,5 +27,4 @@ export const configureBuiltinLanguageServices = () => {
     defaults.setOptions({ ...defaults.options, validate: true })
   }
   htmlDefaults.setOptions({ ...htmlDefaults.options, data: { ...htmlDefaults.options.data, useDefaultDataProvider: true } })
-  jsonDefaults.setDiagnosticsOptions({ ...jsonDefaults.diagnosticsOptions, validate: true, enableSchemaRequest: false })
 }

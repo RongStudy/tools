@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, act, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { ToastProvider } from '../Toast'
 import { useToast } from '../toastContext'
 
@@ -16,7 +17,7 @@ function TestComponent() {
   )
 }
 
-beforeEach(() => {
+afterEach(() => {
   vi.useRealTimers()
 })
 
@@ -40,7 +41,7 @@ describe('Toast', () => {
 
     fireEvent.click(screen.getByText('成功'))
 
-    expect(screen.getByText('成功消息')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '关闭通知：成功消息' })).toBeInTheDocument()
     expect(screen.getByText('✓')).toBeInTheDocument()
   })
 
@@ -53,8 +54,8 @@ describe('Toast', () => {
 
     fireEvent.click(screen.getByText('错误'))
 
-    expect(screen.getByText('错误消息')).toBeInTheDocument()
-    expect(screen.getByText('✗')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '关闭通知：错误消息' })).toBeInTheDocument()
+    expect(screen.getByText('!')).toBeInTheDocument()
   })
 
   it('应显示信息类型的 toast', () => {
@@ -66,7 +67,7 @@ describe('Toast', () => {
 
     fireEvent.click(screen.getByText('信息'))
 
-    expect(screen.getByText('信息消息')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '关闭通知：信息消息' })).toBeInTheDocument()
     expect(screen.getByText('ℹ')).toBeInTheDocument()
   })
 
@@ -79,44 +80,70 @@ describe('Toast', () => {
 
     fireEvent.click(screen.getByText('默认'))
 
-    expect(screen.getByText('默认消息')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '关闭通知：默认消息' })).toBeInTheDocument()
     expect(screen.getByText('✓')).toBeInTheDocument()
   })
 
-  it('点击 toast 应关闭它', () => {
-    render(
-      <ToastProvider>
-        <TestComponent />
-      </ToastProvider>
-    )
+  it('在常驻播报区追加通知，并支持用键盘关闭和恢复焦点', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<ToastProvider><TestComponent /></ToastProvider>)
+    const announcements = container.querySelector('[aria-live="polite"]')
+    expect(announcements).toBeEmptyDOMElement()
 
-    fireEvent.click(screen.getByText('成功'))
-    expect(screen.getByText('成功消息')).toBeInTheDocument()
+    const trigger = screen.getByRole('button', { name: '默认' })
+    await user.click(trigger)
+    expect(announcements).toHaveTextContent('默认消息')
 
-    fireEvent.click(screen.getByText('成功消息'))
-    expect(screen.queryByText('成功消息')).not.toBeInTheDocument()
+    const close = screen.getByRole('button', { name: '关闭通知：默认消息' })
+    await user.tab()
+    expect(close).toHaveFocus()
+    await user.keyboard('{Enter}')
+
+    expect(close).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(announcements).toBeEmptyDOMElement()
   })
 
-  it('应在2秒后自动关闭', () => {
+  it('分别计时，已有消息的自动关闭时间不受新消息影响', () => {
     vi.useFakeTimers()
+    render(<ToastProvider><TestComponent /></ToastProvider>)
+    fireEvent.click(screen.getByRole('button', { name: '成功' }))
+    act(() => vi.advanceTimersByTime(4000))
+    fireEvent.click(screen.getByRole('button', { name: '信息' }))
 
-    render(
-      <ToastProvider>
-        <TestComponent />
-      </ToastProvider>
-    )
+    act(() => vi.advanceTimersByTime(1000))
+    expect(screen.queryByRole('button', { name: '关闭通知：成功消息' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '关闭通知：信息消息' })).toBeInTheDocument()
+  })
 
-    fireEvent.click(screen.getByText('成功'))
-    expect(screen.getByText('成功消息')).toBeInTheDocument()
+  it('在悬停或聚焦期间保留临时消息，失焦和移出后恢复计时', () => {
+    vi.useFakeTimers()
+    render(<ToastProvider><TestComponent /></ToastProvider>)
+    fireEvent.click(screen.getByRole('button', { name: '成功' }))
+    const close = screen.getByRole('button', { name: '关闭通知：成功消息' })
+    const toast = close.closest('.toast')!
+    fireEvent.mouseEnter(toast)
+    act(() => vi.advanceTimersByTime(6000))
+    expect(close).toBeInTheDocument()
 
-    // 快进2秒
-    act(() => {
-      vi.advanceTimersByTime(2000)
-    })
+    act(() => close.focus())
+    fireEvent.mouseLeave(toast)
+    act(() => vi.advanceTimersByTime(6000))
+    expect(close).toHaveFocus()
 
-    expect(screen.queryByText('成功消息')).not.toBeInTheDocument()
+    act(() => close.blur())
+    act(() => vi.advanceTimersByTime(5000))
+    expect(close).not.toBeInTheDocument()
+  })
 
-    vi.useRealTimers()
+  it('保留错误消息直到用户关闭', () => {
+    vi.useFakeTimers()
+    render(<ToastProvider><TestComponent /></ToastProvider>)
+    fireEvent.click(screen.getByRole('button', { name: '错误' }))
+    act(() => vi.advanceTimersByTime(60_000))
+    const close = screen.getByRole('button', { name: '关闭通知：错误消息' })
+    fireEvent.click(close)
+    expect(close).not.toBeInTheDocument()
   })
 
   it('应支持同时显示多个 toast', () => {
@@ -129,8 +156,9 @@ describe('Toast', () => {
     fireEvent.click(screen.getByText('成功'))
     fireEvent.click(screen.getByText('错误'))
 
-    expect(screen.getByText('成功消息')).toBeInTheDocument()
-    expect(screen.getByText('错误消息')).toBeInTheDocument()
+    const [newest, oldest] = screen.getAllByRole('button', { name: /^关闭通知：/ })
+    expect(newest).toHaveAccessibleName('关闭通知：错误消息')
+    expect(oldest).toHaveAccessibleName('关闭通知：成功消息')
   })
 })
 

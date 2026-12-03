@@ -230,7 +230,7 @@ describe('JsonFormatter', () => {
     fireEvent.click(screen.getAllByText('复制')[0])
 
     await waitFor(() => {
-      expect(screen.getByText('复制失败')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '关闭通知：复制失败' })).toBeInTheDocument()
     })
   })
 

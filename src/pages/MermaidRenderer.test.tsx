@@ -6,6 +6,7 @@ import { ThemeProvider } from '../theme'
 import { useAppTheme } from '../themeContext'
 import { memoryLocalFile } from '../test/localFileMock'
 import { writeExpiringStorage } from '../utils/expiringStorage'
+import { RendererLoadError } from '../utils/mermaidRenderer'
 import MermaidRenderer, { DEFAULT_MERMAID_CODE } from './MermaidRenderer'
 
 const { mermaidRenderMock, setMarkersMock, renderCommands } = vi.hoisted(() => ({
@@ -108,6 +109,77 @@ describe('MermaidRenderer', () => {
 
     expect(await screen.findByRole('img', { name: 'Mermaid 图表预览' })).toHaveTextContent('diagram')
     expect(screen.getByRole('status')).toHaveTextContent('已渲染')
+  })
+
+  it('渲染组件加载失败时提示重试，不标记语法错误', async () => {
+    mermaidRenderMock.mockRejectedValueOnce(new RendererLoadError(new Error('offline')))
+    render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+
+    expect(await screen.findByText('渲染组件加载失败，请重试。')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('渲染组件加载失败')
+    expect(setMarkersMock).toHaveBeenLastCalledWith(expect.anything(), 'mermaid-renderer', [])
+    expect(screen.getByLabelText('内容编辑器')).toHaveValue(DEFAULT_MERMAID_CODE)
+
+    fireEvent.click(screen.getByRole('button', { name: '渲染' }))
+    expect(await screen.findByRole('img', { name: 'Mermaid 图表预览' })).toBeInTheDocument()
+  })
+
+  it('同一份 Markdown 里的多个图共享渲染组件加载失败的结果', async () => {
+    render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+    await screen.findByRole('img', { name: 'Mermaid 图表预览' })
+    mermaidRenderMock.mockClear()
+    mermaidRenderMock.mockRejectedValueOnce(new RendererLoadError(new Error('offline')))
+    const code = '# 标题\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n```mermaid\nflowchart LR\nC --> D\n```'
+    fireEvent.change(screen.getByLabelText('内容编辑器'), { target: { value: code } })
+
+    expect(await screen.findAllByText('渲染组件加载失败，请重试。')).toHaveLength(2)
+    expect(mermaidRenderMock).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('heading', { name: '标题' })).toBeInTheDocument()
+  })
+
+  it('单一图种的模块加载失败时继续渲染其他内嵌图', async () => {
+    render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+    await screen.findByRole('img', { name: 'Mermaid 图表预览' })
+    mermaidRenderMock.mockClear()
+    mermaidRenderMock.mockRejectedValueOnce(new RendererLoadError(new Error('flowchart unavailable'), 'diagram'))
+    const code = '# 标题\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n```mermaid\nsequenceDiagram\nA->>B: Hello\n```'
+    fireEvent.change(screen.getByLabelText('内容编辑器'), { target: { value: code } })
+
+    expect(await screen.findByText('渲染组件加载失败，请重试。')).toBeInTheDocument()
+    const preview = screen.getByTestId('markdown-preview')
+    await waitFor(() => expect(preview.querySelector('.mermaid-block svg')).not.toBeNull())
+    expect(mermaidRenderMock).toHaveBeenCalledTimes(2)
+    expect(preview.querySelectorAll('.mermaid-inline-error')).toHaveLength(1)
+  })
+
+  it('在编辑器加载及重试期间保留可用的图表预览', async () => {
+    const retry = vi.fn()
+    const { rerender } = render(<ToastProvider><MermaidRenderer editorLoad={{ status: 'loading', retry }} /></ToastProvider>)
+    const preview = await screen.findByRole('img', { name: 'Mermaid 图表预览' })
+    expect(screen.getByText('编辑器加载中')).toBeInTheDocument()
+    expect(screen.queryByLabelText('内容编辑器')).not.toBeInTheDocument()
+
+    rerender(<ToastProvider><MermaidRenderer editorLoad={{ status: 'error', retry }} /></ToastProvider>)
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(retry).toHaveBeenCalledOnce()
+    expect(screen.getByRole('img', { name: 'Mermaid 图表预览' })).toBe(preview)
+
+    rerender(<ToastProvider><MermaidRenderer editorLoad={{ status: 'ready', retry }} /></ToastProvider>)
+    expect(screen.getByLabelText('内容编辑器')).toHaveValue(DEFAULT_MERMAID_CODE)
+    expect(screen.getByRole('img', { name: 'Mermaid 图表预览' })).toBe(preview)
+  })
+
+  it('在自动渲染触发前手动渲染，只执行一次图表渲染', async () => {
+    vi.useFakeTimers()
+    try {
+      render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+      fireEvent.click(screen.getByRole('button', { name: '渲染' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(350) })
+      expect(mermaidRenderMock).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('img', { name: 'Mermaid 图表预览' })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('编辑图表后等待当前预览再开放 SVG 和 PNG 导出', async () => {
@@ -272,11 +344,11 @@ describe('MermaidRenderer', () => {
     const fileInput = screen.getByLabelText('选择 Markdown 或 Mermaid 文件')
     const failed = Object.assign(new File([], '失败.md'), { text: vi.fn().mockRejectedValue(new Error('read failed')) })
     fireEvent.change(fileInput, { target: { files: [failed] } })
-    await screen.findByText('读取文件失败：失败.md')
+    await screen.findByRole('button', { name: '关闭通知：读取文件失败：失败.md' })
     fireEvent.change(fileInput, { target: { files: [new File(['a\0b'], '二进制.txt')] } })
-    await screen.findByText('读取文件失败：二进制.txt')
+    await screen.findByRole('button', { name: '关闭通知：读取文件失败：二进制.txt' })
     fireEvent.change(fileInput, { target: { files: [new File(['image'], '图片.png')] } })
-    await screen.findByText('请选择 Markdown、Mermaid 或文本文件')
+    await screen.findByRole('button', { name: '关闭通知：请选择 Markdown、Mermaid 或文本文件' })
     expect(screen.getByLabelText('内容编辑器')).toHaveValue(DEFAULT_MERMAID_CODE)
   })
 
@@ -489,7 +561,7 @@ describe('MermaidRenderer', () => {
 
     // 默认铺满布局 → 导出 HTML 铺满样式
     fireEvent.click(screen.getByRole('button', { name: 'HTML' }))
-    expect(clickSpy).toHaveBeenCalled()
+    await waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(1))
     let text = await capturedBlob!.text()
     expect(text).toContain('max-width:none')
     expect(text).toContain('<h1>导出测试</h1>')
@@ -498,6 +570,7 @@ describe('MermaidRenderer', () => {
     openOptions('预览选项')
     fireEvent.click(screen.getByRole('button', { name: '居中' }))
     fireEvent.click(screen.getByRole('button', { name: 'HTML' }))
+    await waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(2))
     text = await capturedBlob!.text()
     expect(text).toContain('max-width:52rem')
     expect(text).toContain('margin:0 auto')
@@ -525,12 +598,17 @@ describe('MermaidRenderer', () => {
       await waitFor(() => expect(finishDiagram).toBeTypeOf('function'))
       expect(exportButton).toBeDisabled()
       await act(async () => finishDiagram!({ svg: '<svg><text>export diagram</text></svg>' }))
-      expect(exportButton).toBeEnabled()
+      await waitFor(() => expect(exportButton).toBeEnabled())
+      const preview = screen.getByTestId('markdown-preview')
+      fireEvent.click(preview.querySelector('button[aria-label="放大图表"]')!)
+      expect(preview.querySelector('.mermaid-block-canvas')).toHaveStyle({ width: '125%' })
       fireEvent.click(exportButton)
       await waitFor(() => expect(capturedBlob).toBeDefined())
       const html = await capturedBlob!.text()
       expect(html).toContain('<svg><text>export diagram</text></svg>')
       expect(html).not.toContain('mermaid-block-toolbar')
+      expect(html).not.toContain('mermaid-block-canvas')
+      expect(preview.querySelector('.mermaid-block-canvas')).toHaveStyle({ width: '125%' })
       expect(html).not.toContain('/tools/assets/')
       expect(html).toMatch(/url\("data:[^"]+;base64,[^"]+"\) format\("woff2"\)/)
     } finally {

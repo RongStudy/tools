@@ -3,4 +3,10 @@
  * Web 和 Chrome 共用本地 ESM Monaco 实例，
  * 由 vite.config.ts 的 `@monaco-setup` alias 在编译期选定。
  */
-export type MonacoSetup = () => Promise<void>
+export type MonacoLanguages = 'json' | 'mermaid' | 'code'
+export type MonacoSetup = (languages: MonacoLanguages) => Promise<void>
+
+export type EditorLoadState = {
+  status: 'loading' | 'ready' | 'error'
+  retry: () => void
+}

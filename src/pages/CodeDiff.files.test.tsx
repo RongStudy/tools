@@ -125,7 +125,7 @@ describe('CodeDiff 本地文件', () => {
     act(() => callbacks.current.onOriginalChange?.('待保存内容'))
     vi.mocked(disk.handle.createWritable).mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'))
     fireEvent.click(screen.getByRole('button', { name: '保存原始文件' }))
-    await screen.findByText('文件访问未获授权，请重新选择文件并允许访问')
+    await screen.findByRole('button', { name: '关闭通知：文件访问未获授权，请重新选择文件并允许访问' })
     expect(screen.getByLabelText('保存原始文件状态')).toHaveTextContent('未保存')
     fireEvent.click(screen.getByRole('button', { name: '保存原始文件' }))
     await waitFor(() => expect(disk.text).toBe('待保存内容'))

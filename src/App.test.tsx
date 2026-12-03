@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import type { EditorLoadState } from './monaco/types'
 
 const { setupMonaco, routerState } = vi.hoisted(() => ({ setupMonaco: vi.fn(), routerState: { path: '/' } }))
 vi.mock('@monaco-setup', () => ({ setupMonaco }))
@@ -15,10 +16,15 @@ vi.mock('./components/AppShell', async () => {
 })
 vi.mock('./tools/registry', () => ({ tools: [
   { path: '/', component: () => <div>home page</div> },
-  { path: '/json', monaco: 'keep-mounted', component: () => <div>json page</div> },
-  { path: '/mermaid', monaco: 'keep-mounted', component: () => <input aria-label="Mermaid draft" /> },
+  { path: '/json', monaco: 'keep-mounted', monacoLanguages: 'json', component: () => <div>json page</div> },
+  { path: '/mermaid', monaco: 'keep-mounted', monacoLanguages: 'mermaid', component: ({ editorLoad }: { editorLoad?: EditorLoadState }) => (
+    <>
+      <input aria-label="Mermaid draft" />
+      <div>{editorLoad?.status}</div>
+    </>
+  ) },
   { path: '/timestamp', component: () => <div>timestamp page</div> },
-  { path: '/lottie', monaco: 'on-demand', component: () => <div>lottie page</div> },
+  { path: '/lottie', monaco: 'on-demand', monacoLanguages: 'json', component: () => <div>lottie page</div> },
 ] }))
 beforeEach(() => { setupMonaco.mockReset(); setupMonaco.mockResolvedValue(undefined); routerState.path = '/' })
 afterEach(() => vi.unstubAllGlobals())
@@ -32,7 +38,7 @@ describe('route based Monaco initialization', () => {
     expect(setupMonaco).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('JSON'))
     await screen.findByText('json page')
-    expect(setupMonaco).toHaveBeenCalledTimes(1)
+    expect(setupMonaco).toHaveBeenCalledExactlyOnceWith('json')
     fireEvent.click(screen.getByText('首页'))
     fireEvent.click(screen.getByText('JSON'))
     expect(screen.getByText('json page')).toBeInTheDocument()
@@ -42,7 +48,32 @@ describe('route based Monaco initialization', () => {
     routerState.path = '/lottie'
     render(<App />)
     await screen.findByText('lottie page')
-    expect(setupMonaco).toHaveBeenCalledOnce()
+    expect(setupMonaco).toHaveBeenCalledExactlyOnceWith('json')
+  })
+
+  it('mounts the Mermaid page immediately and keeps it mounted while another language group loads', async () => {
+    let finishMermaid!: () => void
+    let finishJson!: () => void
+    const mermaid = new Promise<void>((resolve) => { finishMermaid = resolve })
+    const json = new Promise<void>((resolve) => { finishJson = resolve })
+    setupMonaco.mockImplementation((languages) => languages === 'mermaid' ? mermaid : json)
+    routerState.path = '/mermaid'
+    render(<App />)
+    const previewPage = screen.getByRole('textbox', { name: 'Mermaid draft' })
+    expect(screen.getByText('loading')).toBeInTheDocument()
+    expect(setupMonaco).toHaveBeenCalledExactlyOnceWith('mermaid')
+
+    fireEvent.click(screen.getByText('JSON'))
+    expect(previewPage).toBeInTheDocument()
+    expect(screen.getByText('编辑器加载中')).toBeInTheDocument()
+    expect(setupMonaco).toHaveBeenLastCalledWith('json')
+    finishJson()
+    await screen.findByText('json page')
+
+    fireEvent.click(screen.getByRole('link', { name: 'Mermaid' }))
+    expect(screen.getByRole('textbox', { name: 'Mermaid draft' })).toBe(previewPage)
+    finishMermaid()
+    expect(await screen.findByText('ready')).toBeInTheDocument()
   })
 
   it('keeps the Mermaid editor mounted and inactive while using other tools', async () => {

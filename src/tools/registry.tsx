@@ -1,9 +1,12 @@
 import { lazy, type ComponentType } from 'react'
 import Home from '../pages/Home'
 import type { ToolIconName } from '../components/ToolIcon'
+import type { EditorLoadState, MonacoLanguages } from '../monaco/types'
 import { toolCatalog, type ToolId } from './catalog'
 
-const components: Record<ToolId, ComponentType> = {
+type ToolProps = { editorLoad?: EditorLoadState }
+
+const components: Record<ToolId, ComponentType<ToolProps>> = {
   home: Home,
   json: lazy(() => import('../pages/JsonFormatter')),
   scratchPad: lazy(() => import('../pages/ScratchPad')),
@@ -16,6 +19,14 @@ const components: Record<ToolId, ComponentType> = {
   lottie: lazy(() => import('../pages/LottiePlayer')),
 }
 
+const monacoLanguages: Partial<Record<ToolId, MonacoLanguages>> = {
+  json: 'json',
+  lottie: 'json',
+  mermaid: 'mermaid',
+  scratchPad: 'code',
+  codeDiff: 'code',
+}
+
 export type ToolDefinition = {
   path: string
   title: string
@@ -24,12 +35,14 @@ export type ToolDefinition = {
   category: string
   icon?: ToolIconName
   iconSrc?: string
-  component: ComponentType
+  component: ComponentType<ToolProps>
   isTool?: boolean
   monaco?: 'on-demand' | 'keep-mounted'
+  monacoLanguages?: MonacoLanguages
 }
 
 export const tools: ToolDefinition[] = toolCatalog.map(({ id, ...tool }) => ({
   ...tool,
   component: components[id],
+  monacoLanguages: monacoLanguages[id],
 }))

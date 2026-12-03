@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   markdownExportBaseStyles,
   renderMarkdown,
-  DEFAULT_MARKDOWN_CODE,
 } from '../markdownRenderer'
+import { DEFAULT_MARKDOWN_CODE } from '../markdownExample'
 
 describe('renderMarkdown', () => {
   it('渲染标题与列表', () => {

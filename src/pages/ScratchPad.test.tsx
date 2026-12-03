@@ -77,7 +77,7 @@ describe('ScratchPad', () => {
     disk.setDisk('外部修改')
     fireEvent.change(screen.getByLabelText('scratch-editor-plaintext'), { target: { value: '又改了' } })
     fireEvent.click(screen.getByRole('button', { name: '保存到原文件' }))
-    expect(await screen.findByText('文件已在外部修改，请重新加载后再保存')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '关闭通知：文件已在外部修改，请重新加载后再保存' })).toBeInTheDocument()
     expect(disk.write).toHaveBeenCalledTimes(1)
     expect(disk.abort).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText('保存到原文件状态')).toHaveTextContent('未保存')
@@ -130,7 +130,7 @@ describe('ScratchPad', () => {
     const file = new File([''], 'bad.txt')
     Object.defineProperty(file, 'text', { value: () => Promise.reject(new Error('read failed')) })
     fireEvent.change(screen.getByLabelText('选择本地文件'), { target: { files: [file] } })
-    expect(await screen.findByText('加载文件失败，请重试')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '关闭通知：加载文件失败，请重试' })).toBeInTheDocument()
     expect(screen.getByLabelText('scratch-editor-plaintext')).toHaveValue('原有内容')
   })
 
@@ -247,7 +247,7 @@ describe('ScratchPad', () => {
     fireEvent.change(screen.getByLabelText('scratch-editor-plaintext'), { target: { value: '仍保留的内容' } })
     fireEvent.click(screen.getByRole('button', { name: '保存本栏' }))
     fireEvent.click(screen.getByRole('button', { name: /^保存$/ }))
-    expect(await screen.findByText('保存文件失败，请重试')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('保存文件失败，请重试')
     expect(screen.getByLabelText('scratch-editor-plaintext')).toHaveValue('仍保留的内容')
   })
 
@@ -324,7 +324,7 @@ describe('ScratchPad', () => {
     fireEvent.click(screen.getAllByRole('button', { name: '复制' })[0])
 
     await waitFor(() => {
-      expect(screen.getByText('复制失败')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '关闭通知：复制失败' })).toBeInTheDocument()
     })
   })
 

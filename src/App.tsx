@@ -5,7 +5,9 @@ import { PlatformRouter } from '@platform'
 import { setupMonaco } from '@monaco-setup'
 import { ToastProvider } from './components/Toast'
 import AppShell from './components/AppShell'
+import EditorLoading from './components/EditorLoading'
 import MobileAccessNotice from './components/MobileAccessNotice'
+import type { EditorLoadState, MonacoLanguages } from './monaco/types'
 import { getDeviceKind, TABLET_MIN_WIDTH } from './utils/device'
 import { tools } from './tools/registry'
 import { ThemeProvider } from './theme'
@@ -19,33 +21,38 @@ const ToolRoutes = () => {
   const location = useLocation()
   const activePath = location.pathname.replace(/\/+$/, '') || '/'
   const activeTool = tools.find((tool) => tool.path === activePath)
-  const needsMonaco = Boolean(activeTool?.monaco)
+  const languages = activeTool?.monacoLanguages
   const keepsMounted = activeTool?.monaco === 'keep-mounted'
-  const [monacoReady, setMonacoReady] = useState(false)
-  const [monacoError, setMonacoError] = useState(false)
+  const [readyLanguages, setReadyLanguages] = useState<ReadonlySet<MonacoLanguages>>(() => new Set())
+  const [failedLanguages, setFailedLanguages] = useState<MonacoLanguages>()
+  const languageReady = !languages || readyLanguages.has(languages)
   const [initializationAttempt, setInitializationAttempt] = useState(0)
-  const retryMonaco = () => setInitializationAttempt((attempt) => attempt + 1)
+  const retryMonaco = () => {
+    setFailedLanguages(undefined)
+    setInitializationAttempt((attempt) => attempt + 1)
+  }
 
   useEffect(() => {
-    if (!needsMonaco || monacoReady) return
+    if (!languages || languageReady) return
     let cancelled = false
-    setMonacoError(false)
-    void setupMonaco().then(() => {
-      if (!cancelled) setMonacoReady(true)
+    setFailedLanguages(undefined)
+    void setupMonaco(languages).then(() => {
+      if (!cancelled) setReadyLanguages((ready) => new Set(ready).add(languages))
     }).catch(() => {
-      if (!cancelled) setMonacoError(true)
+      if (!cancelled) setFailedLanguages(languages)
     })
     return () => { cancelled = true }
-  }, [needsMonaco, monacoReady, initializationAttempt])
+  }, [languages, languageReady, initializationAttempt])
   const [mountedCachedPaths, setMountedCachedPaths] = useState<string[]>(() => (
     keepsMounted ? [activePath] : []
   ))
   const cachedTools = tools.filter((tool) => (
-    tool.monaco === 'keep-mounted' && (
+    tool.monaco === 'keep-mounted' &&
+    (!tool.monacoLanguages || tool.monacoLanguages === 'mermaid' || readyLanguages.has(tool.monacoLanguages)) && (
       mountedCachedPaths.includes(tool.path) || tool.path === activePath
     )
   ))
-  const UncachedTool = keepsMounted ? undefined : activeTool?.component
+  const UncachedTool = keepsMounted || !languageReady ? undefined : activeTool?.component
 
   useEffect(() => {
     if (!keepsMounted) return
@@ -55,17 +62,14 @@ const ToolRoutes = () => {
     ))
   }, [activePath, keepsMounted])
 
-  if (!monacoReady && needsMonaco) {
-    return monacoError ? (
-      <div className="tool-route-loading" role="alert">
-        {t("编辑器加载失败")}<button className="btn-small" onClick={retryMonaco}>{t("重试")}</button>
-      </div>
-    ) : <div className="tool-route-loading" role="status">{t("编辑器加载中")}</div>
-  }
+  const editorLoadFor = (group: MonacoLanguages): EditorLoadState => ({
+    status: readyLanguages.has(group) ? 'ready' : failedLanguages === group ? 'error' : 'loading',
+    retry: retryMonaco,
+  })
 
   return (
     <div className="tool-route-stack">
-      {cachedTools.map(({ path, component: ToolComponent }) => {
+      {cachedTools.map(({ path, monacoLanguages, component: ToolComponent }) => {
         const isActive = activePath === path
 
         return (
@@ -75,10 +79,13 @@ const ToolRoutes = () => {
             aria-hidden={!isActive}
             ref={(panel) => { if (panel) panel.inert = !isActive }}
           >
-            <ToolComponent />
+            <ToolComponent editorLoad={monacoLanguages === 'mermaid' ? editorLoadFor('mermaid') : undefined} />
           </div>
         )
       })}
+      {languages && !languageReady && languages !== 'mermaid' && (
+        <div className="tool-route"><EditorLoading {...editorLoadFor(languages)} /></div>
+      )}
       {UncachedTool && (
         <div key={activePath} className="tool-route">
           <UncachedTool />

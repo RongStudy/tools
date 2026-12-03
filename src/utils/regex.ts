@@ -29,6 +29,10 @@ export type RegexTaskResult = {
   durationMs: number
 }
 
+export type RegexTaskResponse =
+  | { ok: true; result: RegexTaskResult }
+  | { ok: false; error: string; invalidPattern: boolean }
+
 type MatchIndices = Array<[number, number] | undefined> & {
   groups?: Record<string, [number, number] | undefined>
 }

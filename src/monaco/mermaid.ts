@@ -1,5 +1,7 @@
 import { t } from '../i18n'
-import type * as Monaco from 'monaco-editor/editor'
+import * as monaco from 'monaco-editor/editor'
+// Markdown can use any installed basic grammar inside fenced code blocks.
+import 'monaco-editor/languages/definitions/register.all'
 
 const snippets = [
   { label: 'flowchart', detail: '流程图', text: 'flowchart ${1:LR}\n  ${2:A}[${3:Start}] --> ${4:B}[${5:End}]' },
@@ -9,7 +11,7 @@ const snippets = [
   { label: 'subgraph', detail: '子图', text: 'subgraph ${1:Group}[${2:Group}]\n  ${3:A --> B}\nend' },
 ]
 
-export const registerMermaidLanguage = (monaco: typeof Monaco) => {
+export const registerMermaidLanguage = () => {
   if (monaco.languages.getLanguages().some(({ id }) => id === 'mermaid')) return
   monaco.languages.register({ id: 'mermaid', extensions: ['.mmd', '.mermaid'], aliases: ['Mermaid'] })
   monaco.languages.setLanguageConfiguration('mermaid', {

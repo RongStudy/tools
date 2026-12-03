@@ -135,7 +135,9 @@ All tokens defined in the YAML frontmatter map directly to CSS custom properties
 
 The shell consists of a persistent left icon Dock and a `100vh` contained workspace.
 
-## Left Dock (Desktop `> 900px`)
+Phones show the unsupported-device notice at any viewport width. Tablets enter the workspace at `901px` and above. Below that width the notice points users to landscape orientation or a desktop browser. Desktop browsers can use the workspace in narrow windows.
+
+## Left Dock (Workspace `>= 901px`)
 - **Fixed Width**: `84px`. Hovering never expands the rail or shifts the workspace.
 - **Slots**: Start with Home, followed by the scrollable tool list. Keep Search (`Cmd/Ctrl+K`) and Settings pinned at the bottom with an `8px` gap. Reserve symmetrical scrollbar space so icons stay vertically aligned.
 - **Magnification**: Each tool link sits in a fixed `64px × 76px` slot with a `40px` icon surface. Fine-pointer movement magnifies nearby icon surfaces up to `1.45×` (max `6px` vertical displacement) with spring physics. Disable magnification on touch devices or when `prefers-reduced-motion: reduce` is active.
@@ -144,17 +146,17 @@ The shell consists of a persistent left icon Dock and a `100vh` contained worksp
 
 Tool icons support drag-to-reorder and Alt + arrow keys. Settings offers named up/down controls and a reset action. Persist tool paths locally; keep Home first and Search/Settings pinned. New tools append to saved orders; removed tools are ignored.
 
-## Mobile/Tablet Launcher (`<= 900px`)
+## Narrow Desktop Launcher (`<= 900px`)
 - Collapse the vertical Dock into a horizontally scrolling top launcher bar displaying icons with short visible text labels. Keep Search and Settings visible to the right of the scrollable list.
 
 ## Main Workspace
-- **Padding**: Desktop uses `10px` above and below the workspace and `12px` on each side. Tablet uses `8px` above and below and `10px` on each side. Mobile (`<= 560px`) uses `8px` on all sides.
+- **Padding**: Wide workspaces use `10px` above and below and `12px` on each side. Narrow desktop windows use `8px` above and below and `10px` on each side, dropping to `8px` on all sides at `560px` and below.
 - **Overflow**: Contain overflow at the shell level (`100vh`); panels and editors scroll internally. Only allow document-level page scrolling if a tool explicitly requires a long-form document flow.
 
 # Layout & Component Specifications
 
 ## Home Page
-- Render a scannable, compact grid of clickable tool cards immediately (1 column on mobile).
+- Render a scannable, compact grid of clickable tool cards immediately. Use one column when the desktop window is too narrow for multiple cards.
 - Subtle, motion-safe canvas background animation is permitted; hero banners, pricing, testimonials, and promotional CTAs are strictly forbidden.
 
 ## Tool Pages (`ToolLayout`)
@@ -162,8 +164,8 @@ Tool icons support drag-to-reorder and Alt + arrow keys. Settings offers named u
 - **Progressive disclosure**: Use the shared ToolOptions component for advanced configuration, grouped file selection and export variants. Do not hide frequently used actions or create a menu that only contains status text. Show an enabled-settings count where hidden options affect results. Popovers size to their content (200–300px), use 32px flat menu rows with 4px gaps and 6px outer padding, and omit repeated headings and close buttons. Keep form labels and selects aligned; use 44px targets on coarse pointers. Popovers must escape panel clipping, close on Escape/outside click, and restore keyboard focus.
 - **Workflow selection**: Choose one task family first (e.g. URL / Base64 / Unicode / Digest), then show only that family's actions. Keep mode selection separate from document tabs.
 - **Context**: Put copy, file save, export and preview controls beside their corresponding content. Never repeat every action in the page header. Keep core inputs, Run/Format/Render, result copy, and fullscreen discoverable without opening menus.
-- **Density**: Use one compact toolbar row per scope, consistent 8px control gaps, and 40px page / 32px panel actions. Wrap deliberate groups on tablet; do not shrink text or create horizontal toolbar scrolling.
-- **Body**: Place primary input/output workspaces above secondary configuration options. Use side-by-side split views on desktop, collapsing to stacked panels on mobile/tablet.
+- **Density**: Use one compact toolbar row per scope, consistent 8px control gaps, and 40px page / 32px panel actions. Wrap deliberate groups when space is limited. Preserve text size and keep toolbars within the viewport.
+- **Body**: Place primary input/output workspaces above secondary configuration options. Use side-by-side split views when both panels have sufficient space and stack them at the tool's narrower breakpoint.
 
 ## Editor Panels (`.editor-panel`)
 - **Structure**: `1px solid var(--color-border)`, `16px` radius, `--color-surface` background. In dark mode, apply a subtle `1px` inset top highlight (`rgba(255,255,255,0.04)`) for crisp separation.
@@ -188,7 +190,7 @@ Tool icons support drag-to-reorder and Alt + arrow keys. Settings offers named u
 - **Non-Shifting Validation & Errors**: Never inject error banners above or below editors if doing so changes editor height. Either:
   1. Reserve a fixed-height (`28px`–`32px`) bottom panel status bar that displays metadata (line count, byte size, status) by default and swaps in-place to `--color-danger` text + recovery hint on error, **or**
   2. Render a dismissible/auto-updating overlay pill anchored inside the bottom edge of the editor viewport.
-- **Toasts (`Toast`)**: Fixed position, zero layout shift, short action-confirmed copy (`"已复制"`, `"格式化成功"`, `"解析失败"`).
+- **Toasts (`Toast`)**: Use fixed positioning, short feedback copy, a polite live region, and a named dismiss button. Keep errors visible until dismissed. Pause auto-dismiss for other messages during hover or keyboard focus.
 - **Empty States**: Use `--color-muted` text explaining what input is expected, paired with a `.btn-secondary.btn-small` action (e.g., `"填入示例"` or `"粘贴剪贴板"`) when helpful.
 
 # Accessibility
@@ -208,7 +210,7 @@ When adding a new tool:
 2. Wrap the page in `ToolLayout`.
 3. Build primary workflows with `.editor-panel` or flat `--color-surface` form panels (`12px`–`16px` radius).
 4. Ensure flex/grid children hosting Monaco or scrollable code blocks set `min-height: 0` and `min-width: 0`.
-5. Verify both Dark and Light themes, plus desktop (`1280px`) and mobile (`375px`) viewports.
+5. Verify both Dark and Light themes at `1280px`, in a narrow desktop window, and on a supported tablet at `901px`. For shell changes, also verify the tablet notice at `900px` and the phone notice at `375px`.
 
 ## Strict Prohibitions (Don't)
 - **DO NOT** nest cards/panels inside other bordered cards.

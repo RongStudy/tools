@@ -1,9 +1,10 @@
 import { t, useLocale } from '../i18n'
 import EditorStatusBar from '../components/EditorStatusBar'
+import EditorLoading from '../components/EditorLoading'
 import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
 import {
-  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,6 +16,7 @@ import {
 } from 'react'
 import Editor from '@monaco-editor/react'
 import type { editor as MonacoEditorNamespace } from 'monaco-editor'
+import type { EditorLoadState } from '../monaco/types'
 import DocumentTab from '../components/DocumentTab'
 import LocalFileSave from '../components/LocalFileSave'
 import SplitPaneDivider from '../components/SplitPaneDivider'
@@ -24,34 +26,25 @@ import {
 } from '../hooks/useSplitPane'
 import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import { useLocalFiles } from '../hooks/useLocalFiles'
+import { useMermaidPreview, type RenderMode } from '../hooks/useMermaidPreview'
 import { modelPath, useMonacoModels } from '../hooks/useMonacoModels'
 import { useToast } from '../components/toastContext'
 import ToolLayout from '../components/ToolLayout'
 import ToolOptions from '../components/ToolOptions'
-import { useAppTheme, type AppTheme } from '../themeContext'
-import { detectFormat, type ContentFormat } from '../utils/detectFormat'
-import { enhanceMermaidBlock } from '../utils/mermaidBlockViewer'
+import { useAppTheme } from '../themeContext'
+import { downloadMarkdownHtml, downloadMermaidPng, downloadMermaidSvg } from '../utils/mermaidExport'
 import { getDroppedFileHandle, openLocalFile, readLocalFile, supportsFileWriteback, type LoadedTextFile, type OpenLocalFile } from '../utils/localFile'
-import {
-  DEFAULT_MARKDOWN_CODE,
-  markdownExportBaseStyles,
-  markdownExportHighlightStyles,
-  renderMarkdown,
-  type MarkdownLayout,
-  type MarkdownRenderResult,
-} from '../utils/markdownRenderer'
+import { DEFAULT_MARKDOWN_CODE } from '../utils/markdownExample'
+import type { MarkdownLayout } from '../utils/markdownRenderer'
 import './MermaidRenderer.css'
 
 const MERMAID_DRAFT_KEY = 'dev-tools:mermaid-renderer:draft'
 const MERMAID_SPLIT_RATIO_KEY = 'dev-tools:mermaid-renderer:split-ratio'
-const RENDER_DELAY_MS = 300
 const MIN_ZOOM = 50
 const MAX_ZOOM = 200
 const ZOOM_STEP = 25
 const SUPPORTED_TEXT_EXTENSIONS = ['.md', '.markdown', '.mmd', '.mermaid', '.txt']
 const createDocumentId = () => `mermaid-${Date.now()}-${Math.random().toString(36).slice(2)}`
-
-type RenderMode = 'auto' | 'mermaid' | 'markdown'
 
 type MermaidDocument = {
   id: string
@@ -73,6 +66,12 @@ const MODE_OPTIONS: Array<{ value: RenderMode; label: string }> = [
   { value: 'mermaid', label: 'Mermaid' },
   { value: 'markdown', label: 'Markdown' },
 ]
+
+const EXPORT_ERRORS = {
+  svg: '导出 SVG 失败，请重试',
+  png: '导出 PNG 失败，请重试',
+  html: '导出 HTML 失败，请重试',
+}
 
 const LAYOUT_OPTIONS: Array<{ value: MarkdownLayout; label: string; title: string }> = [
   { value: 'full', label: '铺满', title: '内容从左侧铺满显示' },
@@ -134,72 +133,7 @@ const normalizeMermaidDraft = (saved: unknown): MermaidDraft => {
   }
 }
 
-let mermaidPromise: Promise<typeof import('mermaid')['default']> | null = null
-let initializedMermaidTheme: AppTheme | null = null
-
-const loadMermaid = async (theme: AppTheme) => {
-  if (!mermaidPromise) {
-    mermaidPromise = import('mermaid').then(({ default: mermaid }) => mermaid)
-  }
-
-  const mermaid = await mermaidPromise
-  if (initializedMermaidTheme !== theme) {
-    const light = theme === 'light'
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      theme: light ? 'default' : 'dark',
-      suppressErrorRendering: true,
-      fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',
-      themeVariables: light ? {
-        background: '#ffffff',
-        primaryColor: '#eef1f5',
-        primaryTextColor: '#20232b',
-        primaryBorderColor: '#4f5bc3',
-        lineColor: '#5d6572',
-        secondaryColor: '#f1f3f6',
-        tertiaryColor: '#ffffff',
-      } : {
-        background: '#0f1011',
-        primaryColor: '#18191a',
-        primaryTextColor: '#f7f8f8',
-        primaryBorderColor: '#5e6ad2',
-        lineColor: '#8a8f98',
-        secondaryColor: '#141516',
-        tertiaryColor: '#191a1b',
-      },
-    })
-    initializedMermaidTheme = theme
-  }
-  return mermaid
-}
-
-const getErrorMessage = (error: unknown) => {
-  if (!(error instanceof Error)) return t("无法解析内容")
-
-  return error.message
-    .replace(/^Error:\s*/i, '')
-    .replace(/\n+\s*at .*/s, '')
-    .trim() || t("无法解析内容")
-}
-
-const escapeHtml = (value: string) =>
-  value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-
-const downloadBlob = (blob: Blob, filename: string) => {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
-}
-
-const MermaidRenderer = () => {
+const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   const locale = useLocale()
   const { theme, monacoTheme } = useAppTheme()
   const [{ draft: initialDraft, serialized: initialSnapshot }] = useState(() => readInitialDraft(MERMAID_DRAFT_KEY, normalizeMermaidDraft))
@@ -213,36 +147,27 @@ const MermaidRenderer = () => {
   const registerMonaco = useMonacoModels(documents.map(({ id }) => modelPath('mermaid', id, 'source')))
   const tabListRef = useRef<HTMLDivElement>(null)
   const focusActiveTabRef = useRef(false)
-  const [activeFormat, setActiveFormat] = useState<ContentFormat | null>(null)
-  type PreviewSource = {
-    source: string
-    mode: RenderMode
-    theme: AppTheme
-    locale: typeof locale
-  }
-  const [diagram, setDiagram] = useState<(PreviewSource & { svg: string }) | null>(null)
-  const [markdownPreview, setMarkdownPreview] = useState<(PreviewSource & MarkdownRenderResult & { sequence: number }) | null>(null)
-  const [completedMarkdownSequence, setCompletedMarkdownSequence] = useState<number>()
-  const [isExportingHtml, setIsExportingHtml] = useState(false)
-  const svg = diagram?.svg ?? ''
-  const html = markdownPreview?.html ?? ''
-  const isCurrentPreview = (preview: PreviewSource) => (
-    preview.source === code && preview.mode === mode && preview.theme === theme && preview.locale === locale
-  )
-  const canExportDiagram = Boolean(svg && diagram && isCurrentPreview(diagram))
-  const canExportHtml = Boolean(html && markdownPreview && isCurrentPreview(markdownPreview)
-    && (!markdownPreview.mermaidBlockSources.size || completedMarkdownSequence === markdownPreview.sequence))
-  const [error, setError] = useState('')
-  const [isRendering, setIsRendering] = useState(false)
+  const {
+    inputFormat,
+    activeFormat,
+    svg,
+    html,
+    error,
+    loadFailed,
+    isRendering,
+    canExportDiagram,
+    canExportHtml,
+    markdownPreviewRef,
+    renderContent,
+    clearPreview: resetPreview,
+  } = useMermaidPreview({ documentId: activeDocument.id, code, mode, theme, locale })
+  const [isExporting, setIsExporting] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [splitRatio, setSplitRatio] = usePersistentSplitRatio(MERMAID_SPLIT_RATIO_KEY)
   const previewDragRef = useRef<PreviewDrag | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const fileReadSequenceRef = useRef(0)
   const workspaceRef = useRef<HTMLDivElement>(null)
-  const renderSequenceRef = useRef(0)
-  const markdownMermaidSeqRef = useRef(0)
-  const markdownPreviewRef = useRef<HTMLDivElement>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isFileDragging, setIsFileDragging] = useState(false)
   const { showToast } = useToast()
@@ -250,69 +175,8 @@ const MermaidRenderer = () => {
     editor: MonacoEditorNamespace.IStandaloneCodeEditor
     monaco: Parameters<NonNullable<import('@monaco-editor/react').EditorProps['onMount']>>[1]
   } | null>(null)
-  const renderContentRef = useRef<(source: string) => Promise<void>>(async () => {})
-
-  const renderContent = useCallback(async (source: string) => {
-    const sequence = ++renderSequenceRef.current
-
-    if (!source.trim()) {
-      setDiagram(null)
-      setMarkdownPreview(null)
-      setError('')
-      setActiveFormat(null)
-      setIsRendering(false)
-      return
-    }
-
-    const format = mode === 'auto' ? detectFormat(source) : mode
-
-    if (format === 'mermaid') {
-      setActiveFormat('mermaid')
-      setIsRendering(true)
-      try {
-        const mermaid = await loadMermaid(theme)
-        const result = await mermaid.render(`mermaid-diagram-${sequence}`, source)
-        if (sequence !== renderSequenceRef.current) return
-
-        setDiagram({ svg: result.svg, source, mode, theme, locale })
-        setMarkdownPreview(null)
-        setError('')
-      } catch (renderError) {
-        if (sequence !== renderSequenceRef.current) return
-
-        setDiagram(null)
-        setMarkdownPreview(null)
-        setError(getErrorMessage(renderError))
-      } finally {
-        if (sequence === renderSequenceRef.current) {
-          setIsRendering(false)
-        }
-      }
-      return
-    }
-
-    setActiveFormat('markdown')
-    setIsRendering(true)
-    try {
-      const result = renderMarkdown(source)
-      if (sequence !== renderSequenceRef.current) return
-
-      setMarkdownPreview({ ...result, sequence, source, mode, theme, locale })
-      setDiagram(null)
-      setError('')
-    } catch (renderError) {
-      if (sequence !== renderSequenceRef.current) return
-
-      setMarkdownPreview(null)
-      setDiagram(null)
-      setError(getErrorMessage(renderError))
-    } finally {
-      if (sequence === renderSequenceRef.current) {
-        setIsRendering(false)
-      }
-    }
-  }, [mode, theme, locale])
-  renderContentRef.current = renderContent
+  const renderContentRef = useRef(renderContent)
+  useLayoutEffect(() => { renderContentRef.current = renderContent }, [renderContent])
 
   useEffect(() => {
     const monaco = editorState?.monaco
@@ -320,7 +184,7 @@ const MermaidRenderer = () => {
     if (!monaco || !model) return
     const match = /(?:Parse error on line|line)\s+(\d+)/i.exec(error)
     const line = Math.min(model.getLineCount(), Math.max(1, Number(match?.[1] ?? 1)))
-    monaco.editor.setModelMarkers(model, 'mermaid-renderer', error && activeFormat === 'mermaid' ? [{
+    monaco.editor.setModelMarkers(model, 'mermaid-renderer', error && !loadFailed && activeFormat === 'mermaid' ? [{
       severity: monaco.MarkerSeverity.Error,
       message: error,
       startLineNumber: line,
@@ -328,7 +192,7 @@ const MermaidRenderer = () => {
       startColumn: 1,
       endColumn: model.getLineMaxColumn(line),
     }] : [])
-  }, [activeDocumentId, error, activeFormat, code, editorState])
+  }, [activeDocumentId, error, loadFailed, activeFormat, code, editorState])
 
   const draft = useMemo(() => ({ activeDocumentId, documents }), [activeDocumentId, documents])
   const clearSavedDraft = useDraftPersistence(MERMAID_DRAFT_KEY, draft, documents, {
@@ -341,7 +205,6 @@ const MermaidRenderer = () => {
       const nextActive = next.documents.find(({ id }) => id === next.activeDocumentId)
       if (nextActive?.id !== activeDocumentId || nextActive.code !== code || nextActive.mode !== mode) {
         fileReadSequenceRef.current += 1
-        renderSequenceRef.current += 1
         setIsFileDragging(false)
         clearPreview()
       }
@@ -352,16 +215,7 @@ const MermaidRenderer = () => {
 
   useEffect(() => () => {
     fileReadSequenceRef.current += 1
-    renderSequenceRef.current += 1
   }, [])
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void renderContent(code)
-    }, RENDER_DELAY_MS)
-
-    return () => window.clearTimeout(timer)
-  }, [activeDocumentId, code, renderContent, locale])
 
   useEscapeToClose(isFullscreen, () => setIsFullscreen(false))
 
@@ -381,65 +235,12 @@ const MermaidRenderer = () => {
     }
   }, [activeDocumentId, documents.length, isFullscreen])
 
-  // Markdown 内容中的 mermaid 代码块：DOM 注入后逐个异步渲染为 SVG
-  useEffect(() => {
-    const container = markdownPreviewRef.current
-    if (activeFormat !== 'markdown' || !markdownPreview?.mermaidBlockSources.size || !container) return
-
-    const pendingBlocks = new Map<HTMLElement, string>()
-    for (const block of container.querySelectorAll<HTMLElement>('.mermaid-block')) {
-      const source = markdownPreview.mermaidBlockSources.get(block.id)
-      if (source !== undefined && !block.querySelector('svg')) pendingBlocks.set(block, source)
-    }
-
-    let cancelled = false
-    const disposeBlocks: Array<() => void> = []
-    const renderBlocks = async () => {
-      for (const [block, source] of pendingBlocks) {
-        pendingBlocks.delete(block)
-        try {
-          const mermaid = await loadMermaid(theme)
-          if (cancelled) return
-          const result = await mermaid.render(
-            `markdown-mermaid-${++markdownMermaidSeqRef.current}`,
-            source
-          )
-          if (cancelled) return
-          // 注入 SVG 并增强为可缩放/拖动/全屏的视图
-          block.innerHTML = result.svg
-          block.classList.add('rendered')
-          disposeBlocks.push(enhanceMermaidBlock(block))
-        } catch (renderError) {
-          if (cancelled) return
-          block.innerHTML =
-            '<div class="mermaid-inline-error" role="alert">' +
-            t("<strong>Mermaid 图表渲染失败</strong>") +
-            `<pre>${escapeHtml(getErrorMessage(renderError))}</pre>` +
-            '</div>'
-        }
-      }
-      if (!cancelled) setCompletedMarkdownSequence(markdownPreview.sequence)
-    }
-
-    void renderBlocks()
-    return () => {
-      cancelled = true
-      pendingBlocks.clear()
-      disposeBlocks.forEach((dispose) => dispose())
-      disposeBlocks.length = 0
-    }
-  }, [activeFormat, markdownPreview, theme])
-
   const updateDocument = (id: string, updates: Partial<Omit<MermaidDocument, 'id'>>) => {
     setDocuments((current) => current.map((item) => item.id === id ? { ...item, ...updates } : item))
   }
 
   const clearPreview = () => {
-    setDiagram(null)
-    setMarkdownPreview(null)
-    setError('')
-    setActiveFormat(null)
-    setIsRendering(false)
+    resetPreview()
     previewDragRef.current = null
     setIsDragging(false)
   }
@@ -447,7 +248,6 @@ const MermaidRenderer = () => {
   const selectDocument = (id: string) => {
     if (id === activeDocumentId) return
     fileReadSequenceRef.current += 1
-    renderSequenceRef.current += 1
     setIsFileDragging(false)
     clearPreview()
     setActiveDocumentId(id)
@@ -499,13 +299,11 @@ const MermaidRenderer = () => {
 
   const changeCode = (value: string) => {
     fileReadSequenceRef.current += 1
-    if (value !== code) renderSequenceRef.current += 1
     updateDocument(activeDocumentId, { code: value })
   }
 
   const changeMode = (nextMode: RenderMode) => {
     if (nextMode === mode) return
-    renderSequenceRef.current += 1
     updateDocument(activeDocumentId, { mode: nextMode })
   }
 
@@ -517,7 +315,6 @@ const MermaidRenderer = () => {
 
   const clearCode = () => {
     fileReadSequenceRef.current += 1
-    renderSequenceRef.current += 1
     updateDocument(activeDocumentId, { code: '', zoom: 100 })
     clearPreview()
   }
@@ -638,69 +435,19 @@ const MermaidRenderer = () => {
     setIsDragging(false)
   }
 
-  const downloadSvg = () => {
-    if (!canExportDiagram) return
+  const exportPreview = async (format: 'svg' | 'png' | 'html') => {
+    const previewElement = markdownPreviewRef.current
+    if (isExporting || (format === 'html' ? !canExportHtml || !previewElement : !canExportDiagram)) return
 
-    const content = `<?xml version="1.0" encoding="UTF-8"?>\n${svg}`
-    downloadBlob(new Blob([content], { type: 'image/svg+xml;charset=utf-8' }), 'mermaid-diagram.svg')
-  }
-
-  const downloadPng = async () => {
-    if (!canExportDiagram) return
-
+    setIsExporting(true)
     try {
-      const image = new Image()
-      // Chromium taints the canvas for blob URLs when Mermaid uses foreignObject labels.
-      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
-      await image.decode()
-      const scale = 2
-      const width = Math.max(1, image.naturalWidth || image.width)
-      const height = Math.max(1, image.naturalHeight || image.height)
-      const canvas = document.createElement('canvas')
-      canvas.width = width * scale
-      canvas.height = height * scale
-
-      const context = canvas.getContext('2d')
-      if (!context) throw new Error('Canvas is unavailable')
-
-      context.fillStyle = theme === 'light' ? '#ffffff' : '#0f1011'
-      context.fillRect(0, 0, canvas.width, canvas.height)
-      context.drawImage(image, 0, 0, canvas.width, canvas.height)
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-      if (!blob) throw new Error('PNG encoding failed')
-      downloadBlob(blob, 'mermaid-diagram.png')
+      if (format === 'html' && previewElement) await downloadMarkdownHtml(previewElement, markdownLayout, locale)
+      else if (format === 'png') await downloadMermaidPng(svg, theme)
+      else downloadMermaidSvg(svg)
     } catch {
-      showToast(t("导出 PNG 失败，请重试"), 'error')
-    }
-  }
-
-  const downloadHtml = async () => {
-    if (!canExportHtml || !markdownPreviewRef.current) return
-
-    const preview = markdownPreviewRef.current.cloneNode(true) as HTMLDivElement
-    preview.querySelectorAll('.mermaid-block-toolbar').forEach((toolbar) => toolbar.remove())
-    setIsExportingHtml(true)
-    try {
-      const mathStyles = preview.querySelector('.katex')
-        ? (await import('../utils/katexExportStyles')).katexExportStyles
-        : ''
-      const content = `<!DOCTYPE html>
-<html lang="${locale === "zh" ? "zh-CN" : "en"}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${t("Markdown 导出")}</title>
-<style>${mathStyles}${markdownExportHighlightStyles}${markdownExportBaseStyles(markdownLayout)}</style>
-</head>
-<body class="markdown-export-body">
-<main class="markdown-export-main">${preview.innerHTML}</main>
-</body>
-</html>`
-      downloadBlob(new Blob([content], { type: 'text/html;charset=utf-8' }), 'markdown-export.html')
-    } catch {
-      showToast(t("导出 HTML 失败，请重试"), 'error')
+      showToast(t(EXPORT_ERRORS[format]), 'error')
     } finally {
-      setIsExportingHtml(false)
+      setIsExporting(false)
     }
   }
 
@@ -714,7 +461,7 @@ const MermaidRenderer = () => {
     || (activeFormat === 'mermaid' && svg && !canExportDiagram)
     ? t("渲染中")
     : error
-      ? t("语法错误")
+      ? t(loadFailed ? "渲染组件加载失败" : "语法错误")
       : activeFormat === 'mermaid' && svg
         ? t("已渲染 {value0}", { value0: formatLabel })
         : activeFormat === 'markdown' && html
@@ -729,7 +476,7 @@ const MermaidRenderer = () => {
       <button
         type="button"
         className="btn btn-primary"
-        onClick={() => void renderContent(code)}
+        onClick={() => void renderContent()}
         disabled={!code.trim() || isRendering}
       >
         {t("渲染")}</button>
@@ -807,11 +554,11 @@ const MermaidRenderer = () => {
               </div>
             </div>
             <div className="mermaid-editor-body">
-              <Editor
+              {editorLoad && editorLoad.status !== 'ready' ? <EditorLoading {...editorLoad} /> : <Editor
                 height="100%"
                 path={editorPath}
                 keepCurrentModel
-                language={(mode === 'auto' ? detectFormat(code) : mode) === 'mermaid' ? 'mermaid' : 'markdown'}
+                language={inputFormat === 'mermaid' ? 'mermaid' : 'markdown'}
                 value={code}
                 loading={<div className="monaco-loading">{t("编辑器加载中")}</div>}
                 onChange={(value) => changeCode(value ?? '')}
@@ -834,7 +581,7 @@ const MermaidRenderer = () => {
                   padding: { top: 12 },
                   ariaLabel: t("内容编辑器"),
                 }}
-              />
+              />}
             </div>
             <EditorStatusBar text={code} label={t("内容")}>{sourceName || 'Markdown / Mermaid'}</EditorStatusBar>
           </div>
@@ -885,8 +632,8 @@ const MermaidRenderer = () => {
                     >+</button>
                   </div>
                   <ToolOptions label={t('导出')} compact closeOnAction>
-                  <button type="button" className="btn-small" onClick={downloadSvg} disabled={!canExportDiagram}>SVG</button>
-                  <button type="button" className="btn-small" onClick={() => void downloadPng()} disabled={!canExportDiagram}>PNG</button>
+                  <button type="button" className="btn-small" onClick={() => void exportPreview('svg')} disabled={!canExportDiagram || isExporting}>SVG</button>
+                  <button type="button" className="btn-small" onClick={() => void exportPreview('png')} disabled={!canExportDiagram || isExporting}>PNG</button>
                   </ToolOptions>
                 </div>
                 <div className={`mermaid-format-action-group${activeFormat === 'markdown' ? ' is-visible' : ''}`} aria-hidden={activeFormat !== 'markdown'}>
@@ -906,7 +653,7 @@ const MermaidRenderer = () => {
                     ))}
                   </div>
                   </ToolOptions>
-                <button type="button" className="btn-small" onClick={() => void downloadHtml()} disabled={!canExportHtml || isExportingHtml}>HTML</button>
+                <button type="button" className="btn-small" onClick={() => void exportPreview('html')} disabled={!canExportHtml || isExporting}>HTML</button>
                 </div>
               </div>
               <button

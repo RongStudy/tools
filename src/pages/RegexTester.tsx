@@ -1,6 +1,6 @@
 import { t, useLocale } from '../i18n'
 import EditorStatusBar from '../components/EditorStatusBar'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import ToolLayout from '../components/ToolLayout'
 import ToolOptions from '../components/ToolOptions'
 import { useToast } from '../components/toastContext'
@@ -111,10 +111,20 @@ const formatDuration = (durationMs: number) => {
   return `${durationMs.toFixed(durationMs < 10 ? 2 : 1)} ms`
 }
 
-const getLineColumn = (text: string, index: number) => {
-  const prefix = text.slice(0, index)
-  const lines = prefix.split('\n')
-  return { line: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 }
+type MatchPosition = { line: number; column: number }
+
+const getMatchPositions = (text: string, matches: RegexMatch[]): MatchPosition[] => {
+  let line = 1
+  let lineStart = 0
+  let newline = text.indexOf('\n')
+  return matches.map(({ index }) => {
+    while (newline !== -1 && newline < index) {
+      line += 1
+      lineStart = newline + 1
+      newline = text.indexOf('\n', lineStart)
+    }
+    return { line, column: index - lineStart + 1 }
+  })
 }
 
 const ResultPlaceholder = ({ children }: { children: ReactNode }) => {
@@ -148,9 +158,8 @@ const HighlightedText = ({ text, matches }: { text: string; matches: RegexMatch[
   return <div className="regex-highlight-text">{content}</div>
 }
 
-const MatchDetails = ({ match, number, text }: { match: RegexMatch; number: number; text: string }) => {
+const MatchDetails = ({ match, number, position }: { match: RegexMatch; number: number; position: MatchPosition }) => {
   useLocale()
-  const position = getLineColumn(text, match.index)
   const hasGroups = match.groups.length > 0 || Object.keys(match.namedGroups).length > 0
 
   return (
@@ -203,19 +212,25 @@ const RegexTester = () => {
   const [isLive, setIsLive] = useState(true)
   const [isRunning, setIsRunning] = useState(false)
   const [result, setResult] = useState<RegexTaskResult | null>(null)
-  const [error, setError] = useState('')
-  const executionId = useRef(0)
+  const [error, setError] = useState<Error | null>(null)
+  const invalidPattern = error instanceof SyntaxError
+  const activeExecution = useRef<AbortController>()
+  const scheduledExecution = useRef<number>()
   const { showToast } = useToast()
 
-  const execute = useCallback(async () => {
-    const currentId = ++executionId.current
-    if (!pattern) {
-      setResult(null)
-      setError('')
-      setIsRunning(false)
-      return
-    }
+  const cancelExecution = useCallback(() => {
+    window.clearTimeout(scheduledExecution.current)
+    scheduledExecution.current = undefined
+    activeExecution.current?.abort()
+    activeExecution.current = undefined
+  }, [])
 
+  const execute = useCallback(async () => {
+    cancelExecution()
+    if (!pattern) return
+
+    const controller = new AbortController()
+    activeExecution.current = controller
     setIsRunning(true)
     try {
       const nextResult = await runRegexTask({
@@ -225,22 +240,33 @@ const RegexTester = () => {
         replacement,
         splitLimit,
         maxMatches: 1000,
-      })
-      if (currentId !== executionId.current) return
+      }, { signal: controller.signal })
+      if (controller.signal.aborted) return
       setResult(nextResult)
-      setError('')
+      setError(null)
     } catch (caughtError) {
-      if (currentId !== executionId.current) return
+      if (controller.signal.aborted) return
       setResult(null)
-      setError(caughtError instanceof Error ? caughtError.message : String(caughtError))
+      setError(caughtError instanceof Error ? caughtError : new Error(String(caughtError)))
     } finally {
-      if (currentId === executionId.current) setIsRunning(false)
+      if (activeExecution.current === controller) {
+        activeExecution.current = undefined
+        setIsRunning(false)
+      }
     }
-  }, [flags, pattern, replacement, splitLimit, text])
+  }, [cancelExecution, flags, pattern, replacement, splitLimit, text])
+
+  useLayoutEffect(() => {
+    setResult(null)
+    setError(null)
+    setIsRunning(false)
+    return cancelExecution
+  }, [cancelExecution, execute])
 
   useEffect(() => {
     if (!isLive) return
     const timeout = window.setTimeout(() => void execute(), 180)
+    scheduledExecution.current = timeout
     return () => window.clearTimeout(timeout)
   }, [execute, isLive])
 
@@ -252,10 +278,7 @@ const RegexTester = () => {
       }
     }
     window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      executionId.current += 1
-      window.removeEventListener('keydown', handleKeyDown)
-    }
+    return () => window.removeEventListener('keydown', handleKeyDown)
   }, [execute])
 
   const toggleFlag = (flag: RegexFlag) => {
@@ -282,11 +305,13 @@ const RegexTester = () => {
   }
 
   const clearAll = () => {
+    cancelExecution()
+    setIsRunning(false)
     setPattern('')
     setText('')
     setReplacement('')
     setResult(null)
-    setError('')
+    setError(null)
   }
 
   const copyValue = async (value: string, successMessage: string) => {
@@ -295,6 +320,7 @@ const RegexTester = () => {
   }
 
   const matchText = useMemo(() => result?.matches.map((match) => match.value).join('\n') ?? '', [result])
+  const matchPositions = useMemo(() => result ? getMatchPositions(text, result.matches) : [], [result, text])
 
   const actions = (
     <div className="regex-page-actions">
@@ -320,10 +346,11 @@ const RegexTester = () => {
     >
       <section className="regex-builder" aria-label={t("正则表达式配置")}>
         <div className="regex-pattern-row">
-          <label className={error ? 'regex-pattern-input invalid' : 'regex-pattern-input'}>
+          <label className={invalidPattern ? 'regex-pattern-input invalid' : 'regex-pattern-input'}>
             <i aria-hidden="true">/</i>
             <input
               aria-label={t("正则表达式")}
+              aria-invalid={invalidPattern || undefined}
               value={pattern}
               onChange={(event) => setPattern(event.target.value)}
               placeholder={t("例如 (?<name>\\\\w+)")}
@@ -350,7 +377,14 @@ const RegexTester = () => {
         </div>
             </ToolOptions>
             <label className="regex-live-toggle">
-              <input type="checkbox" checked={isLive} onChange={(event) => setIsLive(event.target.checked)} />
+              <input type="checkbox" checked={isLive} onChange={(event) => {
+                const enabled = event.target.checked
+                if (!enabled) {
+                  cancelExecution()
+                  setIsRunning(false)
+                }
+                setIsLive(enabled)
+              }} />
               <span>{t("实时")}</span>
             </label>
             <button type="button" className="btn btn-primary" onClick={() => void execute()} disabled={isRunning || !pattern}>
@@ -362,8 +396,10 @@ const RegexTester = () => {
 
 
         <div className="regex-status" aria-live="polite">
-          {error ? (
-            <span className="error">{error}</span>
+          {isRunning ? (
+            <span>{t("执行中")}</span>
+          ) : error ? (
+            <span className="error">{error.message}</span>
           ) : result ? (
             <>
               <span className="valid">{t("表达式有效")}</span>
@@ -418,11 +454,11 @@ const RegexTester = () => {
                 </div>
                 <div className="regex-match-list">
                   {!result ? (
-                    <ResultPlaceholder>{error ? t("修正表达式后可查看匹配。") : t("运行后可查看匹配详情。")}</ResultPlaceholder>
+                    <ResultPlaceholder>{invalidPattern ? t("修正表达式后可查看匹配。") : t("运行后可查看匹配详情。")}</ResultPlaceholder>
                   ) : result.matches.length === 0 ? (
                     <ResultPlaceholder>{t("没有找到匹配。")}</ResultPlaceholder>
                   ) : result.matches.map((match, index) => (
-                    <MatchDetails key={`${match.index}-${index}`} match={match} number={index + 1} text={text} />
+                    <MatchDetails key={`${match.index}-${index}`} match={match} number={index + 1} position={matchPositions[index]} />
                   ))}
                 </div>
               </div>

@@ -39,7 +39,7 @@
 
 ### 下载构建产物
 
-当前工作流在推送到 `main` 后自动构建。打开 [GitHub Actions](https://github.com/RongStudy/tools/actions/workflows/deploy.yml)，选择对应提交的构建记录，在 **Artifacts** 中下载：
+面向 `main` 的 PR 会运行 lint、测试以及 Web 和 Chrome 构建。推送到 `main` 后，工作流会构建发布产物并部署网页。打开 [GitHub Actions](https://github.com/RongStudy/tools/actions/workflows/deploy.yml)，选择对应提交的构建记录，在 **Artifacts** 中下载：
 
 | Artifact 名称 | 内容 |
 | --- | --- |
