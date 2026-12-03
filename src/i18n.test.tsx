@@ -41,12 +41,14 @@ describe('interface language', () => {
     expect(screen.getByRole('heading', { name: 'JSON Format' })).toBeInTheDocument()
     expect(document.querySelector('.tool-layout-title p')).toBeNull()
     expect(screen.getByRole('link', { name: 'Notes' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Folders' })).toHaveAttribute('href', '/folder-workspace')
     expect(screen.getByRole('link', { name: 'Codec' })).toBeInTheDocument()
     fireEvent.change(screen.getByRole('textbox', { name: 'draft' }), { target: { value: '订单编号 ABC-123' } })
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     fireEvent.click(screen.getByRole('radio', { name: '中文' }))
     expect(screen.getByRole('heading', { name: 'JSON格式化' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '便签' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '文件夹' })).toHaveAttribute('href', '/folder-workspace')
     expect(screen.getByRole('link', { name: '转码' })).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: '设置' })).toBeInTheDocument()
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh')
@@ -70,6 +72,10 @@ describe('interface language', () => {
     expect(screen.getByRole('button', { name: 'Diff' })).toBeInTheDocument()
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Encode / Decode' } })
     expect(screen.getByRole('button', { name: 'Codec' })).toBeInTheDocument()
+    for (const query of ['Folder Workspace', '文件夹工作区']) {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: query } })
+      expect(screen.getByRole('button', { name: /^Folders/ })).toBeInTheDocument()
+    }
   })
 
   it('interpolates parameters literally and switches even when persistence is blocked', () => {

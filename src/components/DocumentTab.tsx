@@ -7,11 +7,16 @@ type DocumentTabProps = {
   selected: boolean
   prefix: string
   onSelect: () => void
-  onRename: (name: string) => void
+  onRename?: (name: string) => void
+  path?: string
+  dirty?: boolean
+  detail?: string
+  id?: string
+  panelId?: string
   onClose?: () => void
 }
 
-export default function DocumentTab({ name, selected, prefix, onSelect, onRename, onClose }: DocumentTabProps) {
+export default function DocumentTab({ name, selected, prefix, onSelect, onRename, onClose, path, dirty, detail, id, panelId }: DocumentTabProps) {
   useLocale()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(name)
@@ -29,6 +34,7 @@ export default function DocumentTab({ name, selected, prefix, onSelect, onRename
   }, [editing])
 
   const beginRename = () => {
+    if (!onRename) return
     onSelect()
     setDraft(name)
     finishedRef.current = false
@@ -40,29 +46,35 @@ export default function DocumentTab({ name, selected, prefix, onSelect, onRename
     finishedRef.current = true
     restoreFocusRef.current = restoreFocus
     setEditing(false)
-    if (save && draft.trim()) onRename(draft.trim())
+    if (save && draft.trim()) onRename?.(draft.trim())
   }
 
+  const label = path ?? name
   return (
     <div className={`${prefix}-tab document-tab${selected ? ' is-active' : ''}`}>
       <div className="document-tab-name">
         <button
           ref={buttonRef}
           type="button"
+          id={id}
           role="tab"
+          aria-controls={panelId}
           aria-selected={selected}
           aria-hidden={editing || undefined}
-          tabIndex={editing ? -1 : 0}
+          tabIndex={editing || (panelId && !selected) ? -1 : 0}
           className={`${prefix}-tab-button document-tab-button${selected ? ' is-active' : ''}`}
           style={editing ? { visibility: 'hidden' } : undefined}
-          title={t("{value0} · 双击或按 F2 重命名", { value0: name })}
+          title={onRename ? t("{value0} · 双击或按 F2 重命名", { value0: name }) : label}
+          aria-label={path ? dirty ? t("{value0}，未保存", { value0: path }) : path : undefined}
           onClick={onSelect}
-          onDoubleClick={beginRename}
+          onDoubleClick={onRename ? beginRename : undefined}
           onKeyDown={(event) => {
-            if (event.key === 'F2') { event.preventDefault(); beginRename() }
+            if (onRename && event.key === 'F2') { event.preventDefault(); beginRename() }
           }}
         >
           <span className="document-tab-label">{name}</span>
+          {detail && <span className="document-tab-detail" aria-hidden="true">{detail}</span>}
+          {dirty && <span className="document-tab-dirty" aria-hidden="true">●</span>}
         </button>
         {editing && <input
           ref={inputRef}
@@ -86,8 +98,8 @@ export default function DocumentTab({ name, selected, prefix, onSelect, onRename
       {onClose && <button
         type="button"
         className={`${prefix}-tab-close document-tab-close`}
-        aria-label={t("关闭 {value0}", { value0: name })}
-        title={t("关闭 {value0}", { value0: name })}
+        aria-label={t("关闭 {value0}", { value0: label })}
+        title={t("关闭 {value0}", { value0: label })}
         onClick={onClose}
       >×</button>}
     </div>

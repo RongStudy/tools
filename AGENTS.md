@@ -1,1 +1,1 @@
-UI changes should follow ./DESIGN.md.
+UI changes should follow ./doc/DESIGN.md.

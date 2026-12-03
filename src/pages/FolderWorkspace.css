@@ -1,0 +1,301 @@
+.folder-workspace-panel {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.folder-workspace-header,
+.folder-workspace-actions,
+.folder-workspace-fullscreen-actions,
+.folder-workspace-root,
+.folder-tree-header,
+.folder-workspace-tools,
+.folder-workspace-tools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.folder-workspace-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.folder-workspace-root {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.folder-workspace-name,
+.folder-tree-name,
+.folder-confirm-files span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-workspace-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.folder-workspace-actions,
+.folder-workspace-fullscreen-actions {
+  flex-wrap: wrap;
+}
+
+.folder-workspace-fullscreen-actions {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.folder-workspace-body {
+  display: grid;
+  grid-template-columns: clamp(184px, 24%, 260px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.tree-hidden .folder-workspace-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.folder-workspace-sidebar,
+.folder-workspace-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.folder-workspace-sidebar[hidden],
+.folder-tree-scroll[hidden] {
+  display: none;
+}
+
+.folder-workspace-sidebar {
+  border-inline-end: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+.folder-tree-header {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  min-height: 42px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.folder-tree-scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 4px;
+}
+
+.folder-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 30px;
+  padding-inline-end: 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font: 0.8125rem var(--font-text);
+  color: var(--color-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.folder-tree-row:hover {
+  background: var(--color-surface-raised);
+}
+
+.folder-tree-row[aria-selected="true"] {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary-soft);
+  font-weight: 600;
+}
+
+.folder-tree-row:focus-visible,
+.folder-workspace button:focus-visible,
+.folder-workspace-tools select:focus-visible,
+.folder-workspace-confirm button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.folder-workspace-start .btn-primary:focus-visible,
+.folder-workspace-confirm .btn-primary:focus-visible {
+  outline-color: currentColor;
+}
+
+.folder-tree-glyph {
+  flex: 0 0 12px;
+  color: var(--color-muted);
+}
+
+.folder-tree-hint {
+  padding: 4px 8px;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.folder-workspace-tabs {
+  flex: 0 0 auto;
+  min-height: 42px;
+  min-width: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.folder-workspace-tab-close {
+  flex: 0 0 32px;
+  align-self: center;
+  min-width: 32px;
+  margin-inline: 4px;
+  padding: 0;
+  font-size: 1.125rem;
+}
+
+.folder-workspace-tools {
+  flex-wrap: wrap;
+  min-height: 42px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.folder-workspace-tools label {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.folder-workspace-tools select {
+  max-width: 230px;
+  min-height: 32px;
+  padding: 0 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.folder-workspace-edit {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.folder-workspace-empty {
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  height: 100%;
+  padding: 16px;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.folder-workspace-start {
+  flex: 1;
+  justify-items: center;
+  gap: 12px;
+}
+
+.folder-workspace .editor-status-message {
+  overflow: hidden;
+}
+
+.folder-workspace .editor-status-message > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-workspace-confirm {
+  margin: auto;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+}
+
+.folder-workspace-confirm::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.folder-workspace-confirm h2 {
+  margin-bottom: 8px;
+}
+
+.folder-workspace-confirm > p {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.folder-workspace-confirm > .save-file-error {
+  color: var(--color-danger);
+}
+
+.folder-confirm-files {
+  display: grid;
+  gap: 4px;
+  max-height: 30vh;
+  overflow: auto;
+  margin: 12px 0;
+  padding: 0;
+}
+
+.folder-confirm-files li,
+.folder-confirm-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.folder-confirm-files li {
+  font: 0.8125rem var(--font-mono);
+}
+
+.folder-confirm-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 740px) {
+  .folder-workspace-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, min(28vh, 180px)) minmax(0, 1fr);
+  }
+
+  .tree-hidden .folder-workspace-body {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .folder-workspace-sidebar {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+}
+
+@media (pointer: coarse) {
+  .folder-tree-row,
+  .folder-workspace .btn-small,
+  .folder-workspace-confirm .btn-small,
+  .folder-workspace-tools select {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folder-workspace button,
+  .folder-workspace-confirm button {
+    transition: none;
+  }
+}

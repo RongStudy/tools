@@ -1,6 +1,7 @@
 import { t, useLocale } from '../i18n'
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { downloadFile } from '../utils/downloadFile'
 import { useToast } from './toastContext'
 import './SaveFileDialog.css'
 import '../styles/common.css'
@@ -68,18 +69,7 @@ const SaveFileDialog = ({ content, defaultFilename, mimeType, onClose }: SaveFil
     }
     const downloadName = /\.[^.]+$/.test(name) ? name : `${name}${extension}`
     try {
-      const url = URL.createObjectURL(new Blob([content], { type: mimeType }))
-      const link = document.createElement('a')
-      try {
-        link.href = url
-        link.download = downloadName
-        document.body.appendChild(link)
-        link.click()
-      } finally {
-        link.remove()
-        // Allow the browser to consume the download before releasing its URL.
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      }
+      downloadFile(content, downloadName, mimeType)
       showToast(t("已发起文件下载"))
       onClose()
     } catch {

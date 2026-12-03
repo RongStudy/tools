@@ -38,6 +38,22 @@
       "preview": "note"
     }
   },
+  "folderWorkspace": {
+    "path": "/folder-workspace",
+    "title": "文件夹工作区",
+    "navTitle": "文件夹",
+    "category": "编码处理",
+    "description": "打开本地目录，浏览文件树并编辑文本文件",
+    "icon": "folder",
+    "iconFile": "folder-workspace.svg",
+    "monaco": "keep-mounted",
+    "homeCard": {
+      "order": 2.5,
+      "title": "文件夹工作区",
+      "subtitle": "本地目录 · 文件树 · 多标签编辑",
+      "preview": "folder"
+    }
+  },
   "codeDiff": {
     "path": "/code-diff",
     "title": "代码对比",

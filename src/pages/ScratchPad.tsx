@@ -19,6 +19,7 @@ import { formatCurl, isCurlCommand } from '../utils/curlFormatter'
 import { openLocalFile, supportsFileWriteback, type OpenLocalFile } from '../utils/localFile'
 import { useLocalFiles } from '../hooks/useLocalFiles'
 import LocalFileSave from '../components/LocalFileSave'
+import { editorLanguages } from '../monaco/editorLanguages'
 import './ScratchPad.css'
 import '../styles/common.css'
 
@@ -76,49 +77,6 @@ const DEFAULT_SCRATCH_PAD_DRAFT: ScratchPadDraft = {
   documents: [DEFAULT_SCRATCH_DOCUMENT],
   fontSize: DEFAULT_FONT_SIZE,
 }
-
-const LANGUAGES = [
-  { value: 'auto', label: '自动检测' },
-  { value: 'plaintext', label: '纯文本' },
-  { value: 'javascript', label: 'JavaScript' },
-  { value: 'typescript', label: 'TypeScript' },
-  { value: 'python', label: 'Python' },
-  { value: 'java', label: 'Java' },
-  { value: 'cpp', label: 'C++' },
-  { value: 'c', label: 'C' },
-  { value: 'csharp', label: 'C#' },
-  { value: 'php', label: 'PHP' },
-  { value: 'go', label: 'Go' },
-  { value: 'rust', label: 'Rust' },
-  { value: 'ruby', label: 'Ruby' },
-  { value: 'swift', label: 'Swift' },
-  { value: 'kotlin', label: 'Kotlin' },
-  { value: 'scala', label: 'Scala' },
-  { value: 'shell', label: 'Shell' },
-  { value: 'sql', label: 'SQL' },
-  { value: 'html', label: 'HTML' },
-  { value: 'css', label: 'CSS' },
-  { value: 'scss', label: 'SCSS' },
-  { value: 'json', label: 'JSON' },
-  { value: 'xml', label: 'XML' },
-  { value: 'yaml', label: 'YAML' },
-  { value: 'markdown', label: 'Markdown' },
-  { value: 'dockerfile', label: 'Dockerfile' },
-  { value: 'r', label: 'R' },
-  { value: 'lua', label: 'Lua' },
-  { value: 'perl', label: 'Perl' },
-  { value: 'dart', label: 'Dart' },
-  { value: 'clojure', label: 'Clojure' },
-  { value: 'haskell', label: 'Haskell' },
-  { value: 'ocaml', label: 'OCaml' },
-  { value: 'fsharp', label: 'F#' },
-  { value: 'vb', label: 'Visual Basic' },
-  { value: 'powershell', label: 'PowerShell' },
-  { value: 'bat', label: 'Batch' },
-  { value: 'ini', label: 'INI' },
-  { value: 'toml', label: 'TOML' },
-  { value: 'properties', label: 'Properties' },
-]
 
 const createScratchDocument = (documents: ScratchDocument[]): ScratchDocument => {
   const highestDocumentNumber = documents.reduce((highest, document) => {
@@ -535,8 +493,8 @@ const ScratchPad = () => {
                   onChange={(e) => updatePane(pane.id, { language: e.target.value })}
                   aria-label={t("栏 {value0} 语言", { value0: index + 1 })}
                 >
-                  {LANGUAGES.map((option) => (
-                    <option key={option.value} value={option.value}>{option.value === 'auto' && pane.language === 'auto' ? t("自动 · {value0}", { value0: t(LANGUAGES.find((item) => item.value === detectedLanguages[`${activeDocument.id}/${pane.id}`])?.label ?? '纯文本') }) : t(option.label)}</option>
+                  {editorLanguages.map((option) => (
+                    <option key={option.value} value={option.value}>{option.value === 'auto' && pane.language === 'auto' ? t("自动 · {value0}", { value0: t(editorLanguages.find((item) => item.value === detectedLanguages[`${activeDocument.id}/${pane.id}`])?.label ?? '纯文本') }) : t(option.label)}</option>
                   ))}
                 </select>
                 <button

@@ -22,7 +22,7 @@ type ToolMetadata = {
 
 export type ToolId = keyof typeof catalog
 
-const icons = import.meta.glob<string>('../assets/tool-icons/*.png', {
+const icons = import.meta.glob<string>('../assets/tool-icons/*.{png,svg}', {
   eager: true,
   import: 'default',
   query: '?url',

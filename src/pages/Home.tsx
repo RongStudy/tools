@@ -9,6 +9,14 @@ const ToolPreview = ({ type }: { type: string }) => {
   switch (type) {
     case 'json':
       return <div className="home-preview-code"><span className="home-preview-line"><i>1</i>{'{'}</span><span className="home-preview-line"><i>2</i><span>&nbsp; <b>"name"</b>: <em>"Forge"</em>,</span></span><span className="home-preview-line"><i>3</i><span>&nbsp; <b>"ready"</b>: <strong>true</strong></span></span><span className="home-preview-line"><i>4</i>{'}'}</span></div>
+    case 'folder':
+      return (
+        <div className="home-preview-code">
+          <span className="home-preview-line"><i>▾</i><b>project/</b></span>
+          <span className="home-preview-line"><i>├</i><span>src/</span></span>
+          <span className="home-preview-line"><i>└</i><span>README.md</span></span>
+        </div>
+      )
     case 'diff':
       return <div className="home-preview-diff"><span className="home-diff-removed"><i>−</i><span>const timeout = <b>1000</b>;</span></span><span className="home-diff-added"><i>+</i><span>const timeout = <b>3000</b>;</span></span><span className="home-diff-context"><i> </i>await connect(timeout);</span></div>
     case 'regex':

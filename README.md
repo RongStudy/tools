@@ -1,127 +1,136 @@
 # Forge
 
-面向日常工程操作的开发工具工作台，将文本编辑、数据处理、代码对比与图表预览集中在同一个界面中。提供 **Web 网页版、Chrome 扩展和跨平台独立程序** 三种使用方式。
+English · [简体中文](doc/README.zh-CN.md)
 
-[在线使用](https://rongstudy.github.io/tools/) · [版本发布](https://github.com/RongStudy/tools/releases) · [构建产物](https://github.com/RongStudy/tools/actions/workflows/deploy.yml) · [问题反馈](https://github.com/RongStudy/tools/issues)
+Forge is a developer workbench for editing local files, working with JSON and text, comparing code, and previewing diagrams. Use it in your browser, as a Chrome extension, or with a standalone launcher.
 
-## 功能一览
+[Open Forge](https://rongstudy.github.io/tools/) · [Releases](https://github.com/RongStudy/tools/releases) · [Build artifacts](https://github.com/RongStudy/tools/actions/workflows/deploy.yml) · [Report an issue](https://github.com/RongStudy/tools/issues)
 
-| 工具 | 主要能力 |
+## Tools
+
+| Tool | What it does |
 | --- | --- |
-| JSON 格式化 | 格式化、压缩、转义、多层解转义、缩进设置、JSON Schema 校验、多文档标签、复制与自定义文件名导出 |
-| 临时文本 | 多文档标签、每个文档最多 3 栏、语言自动识别、语法高亮、字号调整、curl 格式化、本地文件加载与保存 |
-| 代码对比 | 分栏与统一视图、文件加载、语言自动识别、忽略空格、隐藏未修改内容、识别移动、多标签与全屏对比 |
-| 编解码 | 参数值与完整 URL 编解码、Base64、Unicode 编解码、MD5 与 SHA-256 摘要 |
-| 二维码 | HTTP/HTTPS 地址生成二维码、PNG 下载、通过上传/拖拽/粘贴图片识别 URL 或文本 |
-| Mermaid / Markdown | 自动识别格式、实时预览、GFM、LaTeX 公式、Markdown 内嵌 Mermaid、本地文件加载、缩放与拖拽、全屏及 SVG/PNG/HTML 导出 |
-| 时间戳转换 | 当前时间戳、秒与毫秒切换、时间戳与日期互转、常用时区选择，默认 Asia/Shanghai |
-| 正则表达式 | 实时匹配、标志设置、捕获组、替换、文本分割与常用模板 |
-| Lottie 动画 | 通过 URL 或 JSON 播放、加载后回显 JSON、内置示例、暂停与重播、循环及速度控制 |
+| JSON Format | Format, minify, escape, and unescape JSON, including nested escaped strings. Configure indentation, validate against a JSON Schema, work in multiple tabs, and export with a custom filename. |
+| Scratch Pad | Edit multiple documents with up to three panes per tab. Detect languages automatically, highlight syntax, adjust font size, format curl commands, and load or save local files. |
+| Folder Workspace | Browse a local file tree and edit UTF-8 text in multiple tabs. Save to the original file in Chrome or Edge, or download edited copies in Safari or Firefox. |
+| Code Diff | Compare code side by side or in a unified view. Load files, detect languages, ignore whitespace, hide unchanged lines, detect moved blocks, and work in multiple tabs or fullscreen. |
+| Encode / Decode | Work with URL parameters and full URLs, Base64, and Unicode. Generate MD5 and SHA-256 hashes. |
+| QR Code | Generate and download PNG QR codes for HTTP or HTTPS URLs. Decode URLs or text from images by uploading, dropping, or pasting them. |
+| Mermaid / Markdown | Detect the format and preview diagrams or Markdown live, with GFM, LaTeX, and embedded Mermaid. Load local files, zoom, pan, switch to fullscreen, and export SVG, PNG, or HTML. |
+| Timestamp Converter | View the current timestamp and convert between dates and Unix timestamps in seconds or milliseconds. Choose a time zone. The default is `Asia/Shanghai`. |
+| Regex | Match, capture, replace, or split text with live results, configurable flags, and common patterns. |
+| Lottie Player | Play animations from a URL or JSON, inspect the loaded JSON, and control playback, looping, and speed. Built-in examples are available. |
 
-### 工作台体验
+### Workbench features
 
-- **双语界面**：支持中文与 English，首次使用默认为 English，可在设置中切换并记住偏好。
-- **深浅主题**：编辑器与预览同步切换，设置立即生效并自动保存。
-- **工具搜索**：按 `Cmd+K` / `Ctrl+K` 搜索和切换工具。
-- **导航排序**：拖动导航图标、聚焦图标后按 `Alt+方向键`，或在设置中使用上下移按钮；首页固定在首位，支持恢复默认顺序。
-- **编辑体验**：使用本地打包的 Monaco Editor，提供语法高亮；多个编辑页支持标签、可调整分栏和全屏查看。
-- **自动草稿**：JSON、代码对比、临时文本和 Mermaid / Markdown 支持在当前浏览器中恢复草稿。
+- English is the default interface language. Switch to Simplified Chinese in Settings.
+- The system, dark, and light themes apply immediately to the workbench, editors, and previews.
+- Press `Cmd+K` or `Ctrl+K` to find and switch tools.
+- Reorder tools by dragging their navigation icons, pressing `Alt+Arrow` on a focused icon, or using the reorder controls in Settings. Home stays first.
+- Forge bundles Monaco Editor locally. Editor features such as tabs, split panes, and fullscreen vary by tool.
+- JSON Format, Code Diff, Scratch Pad, and Mermaid / Markdown can restore drafts from the current browser.
 
-## 选择使用方式
+## Get started
 
-| 方式 | 适用场景 | 如何开始 |
-| --- | --- | --- |
-| Web 网页版 | 直接打开即可使用 | 访问 [在线工作台](https://rongstudy.github.io/tools/) |
-| Chrome 扩展 | 从浏览器工具栏快速打开 | 加载解压后的扩展目录，点击扩展图标打开工具页 |
-| 独立程序 | 本地运行、离线使用核心工具 | 运行对应平台的可执行文件，再用浏览器访问本地地址 |
-
-推荐使用电脑浏览器。当前不支持手机使用；平板页面宽度至少需要 **901px**，宽度不足时会提示切换横屏或使用电脑。
-
-### 下载构建产物
-
-面向 `main` 的 PR 会运行 lint、测试以及 Web 和 Chrome 构建。推送到 `main` 后，工作流会构建发布产物并部署网页。打开 [GitHub Actions](https://github.com/RongStudy/tools/actions/workflows/deploy.yml)，选择对应提交的构建记录，在 **Artifacts** 中下载：
-
-| Artifact 名称 | 内容 |
+| Version | How to open it |
 | --- | --- |
-| `chrome-extension` | Chrome 扩展压缩包 |
-| `forge-darwin-arm64` | macOS Apple Silicon 可执行文件 |
-| `forge-darwin-amd64` | macOS Intel 可执行文件 |
-| `forge-windows-amd64` | Windows x64 可执行文件 |
-| `forge-windows-arm64` | Windows ARM64 可执行文件 |
-| `forge-linux-amd64` | Linux x64 可执行文件 |
+| Web | Open the [online workbench](https://rongstudy.github.io/tools/). |
+| Chrome extension | Load the unpacked extension in Chrome, then click its toolbar icon. |
+| Standalone launcher | Run the executable for your OS and CPU architecture, then open the local address it prints. |
 
-**Actions 的 Artifacts 与 Release 的 Assets 是两个独立位置。** 当前工作流不会在创建 tag 或发布 Release 时自动构建、上传附件；Release 中的编译包需要单独上传。页面中的 `Source code (zip)` 和 `Source code (tar.gz)` 是源码包，不是可执行程序。
+Forge supports desktop browsers. On tablets, the workbench requires a viewport at least **901 px** wide. Phones show a message directing users to a desktop browser.
 
-### 安装 Chrome 扩展
+### Download builds
 
-1. 下载并解压扩展构建产物，或按下文执行 `npm run build:chrome`。
-2. 找到直接包含 `manifest.json`、`background.js` 和 `index.html` 的目录。Actions 下载包内若还有 `chrome-extension.zip`，需继续解压。
-3. 在 Chrome 中打开 `chrome://extensions/`，开启「开发者模式」。
-4. 点击「加载已解压的扩展程序」，选择上述目录；本地构建时为 `dist/chrome`。
-5. 点击浏览器工具栏中的扩展图标，在新标签页打开完整工作台。
+Open a successful `main` run and download the package you need from its **Artifacts** section. [GitHub Actions](https://github.com/RongStudy/tools/actions/workflows/deploy.yml)
 
-### 运行独立程序
+| Artifact | Contents |
+| --- | --- |
+| `chrome-extension` | Chrome extension ZIP |
+| `forge-darwin-arm64` | macOS Apple Silicon executable |
+| `forge-darwin-amd64` | macOS Intel executable |
+| `forge-windows-amd64` | Windows x64 executable |
+| `forge-windows-arm64` | Windows ARM64 executable |
+| `forge-linux-amd64` | Linux x64 executable |
 
-选择与系统、CPU 架构相符的文件并解压。例如 macOS Apple Silicon：
+GitHub Actions publishes build artifacts for pushes to `main`. Compiled packages on a Release page are uploaded separately. The **Source code** archives on that page contain the repository source.
+
+### Install the Chrome extension
+
+1. Download and extract the extension artifact, or run `npm run build:chrome` from the repository root.
+2. Locate the directory containing `manifest.json`, `background.js`, and `index.html`. If the artifact contains a nested `chrome-extension.zip`, extract that archive too.
+3. Open `chrome://extensions/` and enable **Developer mode**.
+4. Select **Load unpacked**, then select the directory from step 2. For a local build, select `dist/chrome`.
+5. Click the Forge icon in the Chrome toolbar to open the workbench in a new tab.
+
+### Run the standalone launcher
+
+Extract the executable for your platform. On Apple Silicon Macs, run the following commands.
 
 ```bash
 chmod +x forge-darwin-arm64
 ./forge-darwin-arm64
 ```
 
-Windows 可在 PowerShell 中运行，例如：
+On Windows x64, run this command in PowerShell.
 
 ```powershell
 .\forge-windows-amd64.exe
 ```
 
-默认访问地址为 **http://127.0.0.1:8080/tools/**。程序只监听本机，不会自动打开浏览器；运行后手动访问终端显示的地址，按 `Ctrl+C` 停止服务。
+Open the address printed in the terminal. The default is `http://127.0.0.1:8080/tools/`. The launcher listens on the loopback interface by default. Press `Ctrl+C` to stop it.
 
-可以通过 `-addr` 更改端口，例如：
+Use `-addr` to select a different port.
 
 ```bash
 ./forge-darwin-arm64 -addr 127.0.0.1:9090
 ```
 
-可执行文件已嵌入前端资源，运行时不需要 Node.js、Go 或额外的前端目录。核心工具可离线使用，远程资源仍需要网络。当前构建流程未提供 macOS 或 Windows 平台签名。
+The executable bundles the web app and runs on its own. Local tools work offline. Features that fetch external resources require a network connection. The macOS and Windows builds are unsigned.
 
-## 草稿、文件与网络访问
+## Drafts, local files, and network access
 
-### 自动草稿与设置
+### Drafts and preferences
 
-- 「设置 → 外观主题」支持跟随系统、深色和浅色。未保存过主题偏好时默认跟随系统，浏览器报告的浅色或深色偏好变化时，界面会自动切换。
+- In **Settings → Appearance**, select System, Dark, or Light. System is the default and follows changes to the browser's color preference.
+- Autosave is on by default with a **two-day** retention period. In **Settings → Draft storage**, turn autosave off or set a retention period from **1 to 365 days**. Existing drafts keep their expiration when you turn autosave off.
+- After you select **Save draft settings**, the new retention period applies on the next autosave. Each save resets the expiry. The browser removes expired drafts when Forge next reads them.
+- Autosave covers JSON Format, Code Diff, Scratch Pad, and Mermaid / Markdown.
+- Saved drafts sync between tabs for the same tool within the same browser and site. Forge checks for the latest saved version when you return to a tab and preserves any pending edits in that tab.
+- Use **Clear saved draft** in the tool's options menu to remove its saved draft. The current editor contents stay open. With autosave enabled, your next edit starts a new draft.
+- Drafts, language, theme, and navigation order are stored in the current browser. A different browser, hostname, or port uses separate storage. Clearing site data deletes drafts.
 
-- 自动草稿默认开启，保存 **2 天**。在「设置 → 草稿保存」中可关闭自动保存或调整为 **1–365 天**。关闭后已有草稿仍按原时长保留。
-- 点击「保存草稿设置」后，从下一次自动保存起使用新时长，每次保存重新计时；过期草稿在下次读取时清除。
-- 自动草稿覆盖 JSON 格式化、代码对比、临时文本和 Mermaid / Markdown；其他工具不保证恢复输入内容。
-- 同一浏览器、同一站点的多个标签页会同步同一工具的已保存草稿。切回标签页时会读取最新版，本页有待保存的编辑时会先保留本页内容。
-- 在上述工具的选项菜单中选择「清除已保存草稿」，可删除该工具的本地草稿。当前编辑内容会保留，开启自动保存时，下次编辑后会重新保存。
-- 草稿、语言、主题和菜单顺序保存在当前浏览器本地，不会上传到云端或跨设备同步。
-- 清除网站数据会删除草稿。不同设备、浏览器、域名或端口使用不同的本地存储；需要长期留存的内容请导出文件备份。
+### Folder Workspace
 
-### 本地文件编辑
+Open **Folder Workspace** from Home, select **Folders** in the toolbar, or use tool search. Choose a local folder and select a UTF-8 text file from the tree. The workspace supports files up to **10 MB** and keeps edits in their own tabs while the page stays open.
 
-临时文本、代码对比和 Mermaid / Markdown 支持加载本地文本文件。临时文本和 Mermaid / Markdown 会在新标签中打开文件。在支持文件写回的浏览器中，加载可写回的文件后会显示保存按钮。编辑完成后可点击按钮并授权写回原文件。
+- **Chrome and Edge** can request permission to write back to original files over HTTPS or on a loopback address. Before saving, Forge checks whether the file changed on disk. If it finds a conflict, it keeps your edits and asks you to reload the file.
+- **Safari and Firefox** import a folder snapshot. Download edited files as copies. Import the folder again to pick up changes on disk.
+- Closing or changing the workspace prompts you to handle unsaved edits. Refreshing the page requires you to choose the folder again. Forge processes folder contents in the browser.
 
-- 写回仅支持 UTF-8 文本，并保留原文件的 UTF-8 BOM。
-- 保存前检查文件是否已被外部修改，发现冲突时提示重新加载，不覆盖外部修改。
-- 文件句柄仅在当前页面会话中保留；恢复浏览器草稿不会恢复原文件的访问授权。
-- 不支持写回时，仍可使用普通文件加载或导出功能。
+### Individual files
 
-Mermaid / Markdown 支持选择或拖入本地文档并预览，图表可导出 SVG/PNG，Markdown 可导出 HTML。
+Scratch Pad, Code Diff, and Mermaid / Markdown can load local text files. Scratch Pad and Mermaid / Markdown open loaded files in new tabs. Browsers that grant file write access show an option to save to the original file.
 
-### 网络访问说明
+- Writeback supports UTF-8 text and preserves a UTF-8 byte order mark (BOM).
+- Forge checks for external changes before writing and stops the save if it finds a conflict.
+- File handles last for the current page session. Loading a saved draft restores the text. To save to disk again, reopen the local file to grant access.
+- Standard file loading and export work through the browser's file picker and download controls.
 
-文本处理、二维码生成与识别在浏览器本地完成；Monaco 编辑器及语言 Worker 随应用打包，不依赖 Monaco CDN。
+In Mermaid / Markdown, select or drop a local document to preview it. Export diagrams as SVG or PNG and Markdown as HTML.
 
-加载远程 Lottie URL 会向指定地址请求动画 JSON，远程地址需允许跨域访问（CORS）。Markdown 中的远程图片、Lottie 引用的外部图片等资源也可能触发网络请求；使用离线内容时应一并准备这些资源。
+### Network access
 
-## 本地开发
+Forge processes text and generates or decodes QR codes in the browser. The build includes Monaco Editor and its language workers.
 
-### 环境要求
+When you open a remote Lottie URL, the browser requests animation JSON from that address. The remote server must allow cross-origin requests (CORS). Remote images in Markdown and external assets referenced by Lottie animations may also trigger requests. For offline use, prepare these assets locally.
 
-- **Node.js 24** 与 npm：安装依赖、启动开发服务和构建前端，与 CI 保持一致。
-- **Go 1.26**：仅在构建独立程序或验证 Go 启动器时需要。
+## Local development
+
+### Requirements
+
+- **Node.js 24** and npm for dependencies, the development server, and frontend builds. CI uses Node.js 24.
+- **Go 1.26** for building or testing the standalone launcher.
 
 ```bash
 git clone https://github.com/RongStudy/tools.git
@@ -130,30 +139,28 @@ npm ci
 npm run dev
 ```
 
-默认开发地址为 `http://localhost:3000/tools/`，实际地址以终端输出为准。开发 Chrome target 可使用 `npm run dev:chrome`，加载到浏览器扩展中仍需先执行生产构建。
+The development server defaults to `http://localhost:3000/tools/`. Use the address printed in the terminal. Use `npm run dev:chrome` to develop against the Chrome target. To load an unpacked extension in Chrome, run the production build first.
 
-### 常用命令
+### Commands
 
-| 命令 | 说明 |
+| Command | Purpose |
 | --- | --- |
-| `npm run dev` | 启动 Web 开发服务 |
-| `npm run dev:chrome` | 启动 Chrome target 开发服务，使用 hash 路由 |
-| `npm run build` / `npm run build:web` | 构建 Web，输出到 `dist/web` |
-| `npm run build:chrome` | 构建 Chrome 扩展，输出到 `dist/chrome` |
-| `npm run build:go` | 先构建 Web，再构建全部 5 种平台的独立程序，输出到 `dist/bin` |
-| `npm run build:go -- --target linux/amd64` | 仅构建指定平台的独立程序，仍会先构建 Web |
-| `npm run preview -- --outDir dist/web` | 预览已经构建的 Web 产物 |
-| `npm run lint` | 执行 ESLint 检查 |
-| `npm test` | 执行 Vitest 测试 |
-| `npm run test:watch` | 以监听模式执行测试 |
+| `npm run dev` | Start the Web development server. |
+| `npm run dev:chrome` | Start the Chrome target development server with hash routing. |
+| `npm run build` or `npm run build:web` | Build the web app into `dist/web`. |
+| `npm run build:chrome` | Build the Chrome extension into `dist/chrome`. |
+| `npm run build:go` | Build the web app and produce all five standalone launchers in `dist/bin`. |
+| `npm run build:go -- --target linux/amd64` | Build the web app and the launcher for the specified platform. |
+| `npm run preview -- --outDir dist/web` | Serve a built web app for preview. Open the `/tools/` path on that server. |
+| `npm run lint` | Run ESLint. |
+| `npm test` | Run the Vitest suite. |
+| `npm run test:watch` | Run Vitest in watch mode. |
 
-预览 Web 产物前先运行 `npm run build:web`，随后访问预览服务地址下的 `/tools/` 路径。
+Launcher build targets are `darwin/arm64`, `darwin/amd64`, `windows/amd64`, `windows/arm64`, and `linux/amd64`. The executable names match the artifact names, with `.exe` appended for Windows. [Go launcher documentation (简体中文)](go/README.md)
 
-Go 构建支持 `darwin/arm64`、`darwin/amd64`、`windows/amd64`、`windows/arm64` 和 `linux/amd64`，产物文件名与上表一致，Windows 文件带 `.exe` 后缀。例如本地构建的 Linux 版本位于 `dist/bin/forge-linux-amd64`。更多启动器说明见 [go/README.md](go/README.md)。
+### Verify changes
 
-### 验证改动
-
-前端改动后执行：
+For frontend changes, run these checks from the repository root.
 
 ```bash
 npm run lint
@@ -162,7 +169,7 @@ npm run build:web
 npm run build:chrome
 ```
 
-修改 Go 启动器后，在 `go/` 目录中执行：
+For launcher changes, run these checks from `go/`.
 
 ```bash
 gofmt -l .
@@ -170,80 +177,80 @@ go vet ./...
 go test -race ./...
 ```
 
-`gofmt -l .` 应无输出。涉及前端资源嵌入或跨平台构建的改动，还需在仓库根目录执行 `npm run build:go`。
+An empty `gofmt -l .` result confirms that the Go files are formatted. For changes affecting the embedded web app or launcher packaging, also run `npm run build:go` from the repository root.
 
-### 依赖维护
+### Maintain dependencies
 
-ESLint 使用 `eslint.config.js` 平面配置。升级依赖后，除上述前端检查外，还应运行 `npm audit --registry=https://registry.npmjs.org`。
+ESLint uses the flat configuration in `eslint.config.js`. After updating dependencies, run the frontend checks and `npm audit --registry=https://registry.npmjs.org`.
 
-- `package.json` 通过 `overrides` 统一 Monaco 的 DOMPurify 和 Mermaid 的 KaTeX 版本。
-- KaTeX 当前固定为 `0.18.10`，升级时需同时检查 `marked-katex-extension` 的兼容要求。
-- `allowScripts` 按版本批准 esbuild 的安装脚本，禁止 fsevents 的安装脚本。升级 esbuild 后，应检查安装脚本并使用 `npm install-scripts approve esbuild` 更新批准记录。
+- The `overrides` entry in `package.json` uses the top-level DOMPurify version for Monaco and the top-level KaTeX version for Mermaid.
+- KaTeX is pinned to `0.18.10`. Check compatibility with `marked-katex-extension` when updating it.
+- The `allowScripts` entry allows a specific version of esbuild to run its install script and blocks fsevents install scripts. When updating esbuild, review its install script and refresh its approval with `npm install-scripts approve esbuild`.
 
-## 构建与部署
+## Build and deployment
 
-Web 和 Chrome 共用页面、组件、工具注册表与测试，差异集中在 `vite.config.ts` 和平台适配模块中。Go 启动器嵌入 Web 构建产物，不维护另一套前端。
+Web and Chrome share the same pages, components, tool registry, and tests. Vite selects the platform adapter and Monaco setup at build time through the `@platform` and `@monaco-setup` aliases. The Go launcher embeds the Web build.
 
-| 配置项 | Web | Chrome 扩展 |
+| Setting | Web | Chrome extension |
 | --- | --- | --- |
 | Vite mode | `web` | `chrome` |
-| 资源路径 `base` | `/tools/` | `./` |
-| 路由 | `BrowserRouter` | `HashRouter` |
-| 输出目录 | `dist/web` | `dist/chrome` |
-| 扩展专属资源 | 不输出 | `manifest.json`、`background.js`、`icon.png` |
-| Monaco | 本地 ESM 与语言 Worker | 本地 ESM 与语言 Worker |
+| Asset base | `/tools/` | `./` |
+| Router | `BrowserRouter` | `HashRouter` |
+| Output directory | `dist/web` | `dist/chrome` |
+| Extension assets | — | `manifest.json`, `background.js`, `icon.png` |
+| Monaco | Local ESM and language workers | Local ESM and language workers |
 
-- `@platform`、`@monaco-setup` alias 在编译期选择平台模块。
-- Web 构建根据 `src/tools/catalog.json` 生成各工具的静态入口，支持在 GitHub Pages 上直接打开或刷新子页面；部署位置需与 `/tools/` 资源路径及路由前缀匹配。
-- Chrome 扩展采用 Manifest V3，构建时从 `package.json` 注入版本号。
-- Go 构建将 `dist/web` 复制到嵌入目录，并使用 `CGO_ENABLED=0` 交叉编译；生成的前端快照与 `dist/` 均不提交源码。
-- `.github/workflows/deploy.yml` 在推送 `main` 时分别部署 GitHub Pages、上传 Chrome 扩展和五个平台的 Go 构建产物。当前不包含 tag/Release 触发器或 Release 附件上传步骤。
+- The Web build generates an `index.html` for each route in `src/tools/catalog.json`. This supports direct links and page refreshes on GitHub Pages. Serve it under `/tools/` to match the asset base and router prefix.
+- Chrome uses Manifest V3. The build copies the extension files and sets the manifest version from `package.json`.
+- The Go build copies `dist/web` into the embed directory and cross-compiles with `CGO_ENABLED=0`. The repository tracks the embed directory placeholder. Generated snapshots and build output are Git-ignored.
+- The workflow runs frontend checks, Chrome builds, and Go checks on pull requests to `main`. Pushes to `main` also deploy to GitHub Pages and publish Chrome and Go build artifacts. [Deployment workflow](.github/workflows/deploy.yml)
 
-## 项目结构
+## Project layout
 
 ```text
 .
-├── .github/workflows/deploy.yml  # Pages 部署、Chrome 与 Go 构建
-├── chrome/                      # Chrome 扩展清单、后台脚本与图标
-├── go/                          # Go 独立启动器与 HTTP 测试
-│   ├── cmd/forge/               # 命令行入口
-│   └── internal/                # 服务生命周期、静态资源与嵌入目录
-├── scripts/build-go.mjs         # 前端嵌入与跨平台编译
+├── .github/workflows/deploy.yml  # Pages deployment, Chrome builds, and Go builds
+├── chrome/                     # Extension manifest, background script, and icon
+├── go/                         # Standalone Go launcher and HTTP tests
+│   ├── cmd/forge/               # Command-line entry point
+│   └── internal/                # Server, static files, and embed directory
+├── scripts/build-go.mjs         # Frontend embedding and cross-compilation
 ├── src/
-│   ├── assets/                  # 工具图标与内置 Lottie 示例
-│   ├── components/              # 导航、设置、编辑器和文件操作组件
-│   ├── hooks/                   # 编辑器、草稿、文件与分栏逻辑
-│   ├── locales/                 # English 界面文案
-│   ├── monaco/                  # 本地编辑器、语言能力与 Schema 配置
-│   ├── pages/                   # 首页与九款工具页面
-│   ├── platform/                # Web / Chrome 路由适配
-│   ├── tools/                   # 工具注册表与路径清单
-│   ├── utils/                   # 格式化、渲染、存储与文件处理
-│   └── workers/                 # JSON、正则与二维码任务 Worker
-├── dist/                        # 构建产物：web/、chrome/、bin/（不提交）
-├── DESIGN.md                    # UI 设计规范
-├── LICENSE                      # MIT 许可证
-├── package.json                 # 依赖与开发脚本
-└── vite.config.ts               # 构建目标与测试配置
+│   ├── assets/                  # Tool icons and Lottie examples
+│   ├── components/              # Navigation, settings, editors, and file controls
+│   ├── hooks/                   # Editors, drafts, files, and pane layouts
+│   ├── locales/                 # English interface strings
+│   ├── monaco/                  # Local editor, languages, and schemas
+│   ├── pages/                   # Home and tool pages
+│   ├── platform/                # Web and Chrome routing adapters
+│   ├── tools/                   # Tool catalog and registry
+│   ├── utils/                   # Formatting, rendering, storage, and file handling
+│   └── workers/                 # JSON, regex, and QR code workers
+├── dist/                        # Generated web, chrome, and bin directories
+├── doc/                         # Project documentation
+│   └── DESIGN.md                # UI design guide
+├── LICENSE                      # MIT license
+├── package.json                 # Dependencies and scripts
+└── vite.config.ts               # Build targets and test configuration
 ```
 
-## 参与开发
+## Contributing
 
-欢迎通过 [Issues](https://github.com/RongStudy/tools/issues) 反馈问题或提出建议。报告问题时请附上使用方式（Web / Chrome / 独立程序）、浏览器版本、复现步骤及脱敏后的示例内容。
+For bug reports, include how you run Forge (Web, Chrome extension, or standalone), your browser version, steps to reproduce, and a sample with sensitive data removed. [GitHub Issues](https://github.com/RongStudy/tools/issues)
 
-新增工具页时：
+To add a tool page:
 
-1. 在 `src/pages/` 下添加页面组件和样式，UI 遵循 [DESIGN.md](DESIGN.md)。
-2. 在 `src/tools/catalog.json` 登记唯一的路由、导航文案与图标。需要首页卡片时填写 `homeCard`，使用 Monaco 时填写 `monaco`。
-3. 在 `src/tools/registry.tsx` 用同一工具 ID 绑定懒加载页面。
-4. 复用 `ToolLayout`、`editor-panel`、`panel-header`、`panel-actions`、`btn` 等通用组件和样式。
-5. 新增界面文案使用 `src/i18n.ts` 的翻译函数，并维护 `src/locales/en.json`。
-6. 为新增行为补充测试，执行前端检查和两个 target 的构建；涉及 Go 启动器时再执行对应验证。
+1. Add the page and styles in `src/pages/`. Follow the [UI design guide](doc/DESIGN.md).
+2. Register a unique route, navigation label, and icon in `src/tools/catalog.json`. Set `homeCard` for a Home card and `monaco` for a Monaco editor page.
+3. Bind the lazy-loaded page to the same tool ID in `src/tools/registry.tsx`. If it uses Monaco, register the language group there too.
+4. Reuse shared UI such as `ToolLayout`, `editor-panel`, `panel-header`, `panel-actions`, and `btn`.
+5. Localize UI strings through `src/i18n.ts` and add the English translations to `src/locales/en.json`.
+6. Test the new behavior and verify both frontend builds. Run the launcher checks if your change affects Go.
 
-## 技术栈
+## Tech stack
 
-React 18、TypeScript、Vite、React Router、Monaco Editor、Mermaid、Marked、KaTeX、Lottie、Vitest，以及用于独立程序的 Go 标准库。
+React 18, TypeScript, Vite, React Router, Monaco Editor, Mermaid, Marked, KaTeX, Lottie, and Vitest. The standalone launcher uses the Go standard library.
 
-## 许可证
+## License
 
-本项目采用 [MIT License](LICENSE)，版权信息见许可证文件。
+Forge is released under the MIT License. [License and copyright](LICENSE)

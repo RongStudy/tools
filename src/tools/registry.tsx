@@ -10,6 +10,7 @@ const components: Record<ToolId, ComponentType<ToolProps>> = {
   home: Home,
   json: lazy(() => import('../pages/JsonFormatter')),
   scratchPad: lazy(() => import('../pages/ScratchPad')),
+  folderWorkspace: lazy(() => import('../pages/FolderWorkspace')),
   codeDiff: lazy(() => import('../pages/CodeDiff')),
   urlCodec: lazy(() => import('../pages/UrlCodec')),
   qrCode: lazy(() => import('../pages/QrCode')),
@@ -24,6 +25,7 @@ const monacoLanguages: Partial<Record<ToolId, MonacoLanguages>> = {
   lottie: 'json',
   mermaid: 'mermaid',
   scratchPad: 'code',
+  folderWorkspace: 'code',
   codeDiff: 'code',
 }
 

@@ -14,7 +14,7 @@ type FileDropItem = DataTransferItem & { getAsFileSystemHandle?: () => Promise<F
 export const supportsFileWriteback = () => typeof (window as FilePickerWindow).showOpenFilePicker === 'function'
 
 export class LocalFileError extends Error {
-  constructor(public readonly code: 'conflict', message: string) {
+  constructor(public readonly code: 'conflict' | 'size' | 'binary', message: string) {
     super(message)
     this.name = 'LocalFileError'
   }
@@ -24,6 +24,8 @@ export type LoadedTextFile = {
   name: string
   content: string
 }
+
+export const hasUtf8Bom = (bytes: Uint8Array) => bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
 
 export type OpenLocalFile = LoadedTextFile & {
   handle: LocalFileHandle
@@ -41,8 +43,7 @@ export const readLocalFile = async (handle: LocalFileHandle): Promise<LoadedText
     return { name: file.name, content: new TextDecoder().decode(bytes) }
   }
   if (content.includes('\0')) return { name: file.name, content }
-  const hasBom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
-  return { handle, name: file.name, content, bytes, hasBom }
+  return { handle, name: file.name, content, bytes, hasBom: hasUtf8Bom(bytes) }
 }
 
 export const openLocalFile = async (options?: FilePickerOptions) => {
@@ -67,6 +68,9 @@ export const writeLocalFile = async (opened: OpenLocalFile, content: string) => 
   const writable = await opened.handle.createWritable()
   try {
     const current = await opened.handle.getFile()
+    if (current.size !== opened.bytes.length) {
+      throw new LocalFileError('conflict', t("文件已在外部修改，请重新加载后再保存"))
+    }
     const currentBytes = new Uint8Array(await current.arrayBuffer())
     if (currentBytes.length !== opened.bytes.length || currentBytes.some((byte, index) => byte !== opened.bytes[index])) {
       throw new LocalFileError('conflict', t("文件已在外部修改，请重新加载后再保存"))
@@ -81,13 +85,13 @@ export const writeLocalFile = async (opened: OpenLocalFile, content: string) => 
   }
 }
 
-const errorName = (error: unknown) => typeof error === 'object' && error !== null && 'name' in error ? error.name : undefined
+export const fileErrorName = (error: unknown) => typeof error === 'object' && error !== null && 'name' in error ? error.name : undefined
 
-export const isFilePickerCancelled = (error: unknown) => errorName(error) === 'AbortError'
+export const isFilePickerCancelled = (error: unknown) => fileErrorName(error) === 'AbortError'
 
 export const localFileErrorMessage = (error: unknown, action: 'load' | 'save') => {
   if (error instanceof LocalFileError) return error.message
-  if (errorName(error) === 'NotAllowedError' || errorName(error) === 'SecurityError') {
+  if (fileErrorName(error) === 'NotAllowedError' || fileErrorName(error) === 'SecurityError') {
     return t("文件访问未获授权，请重新选择文件并允许访问")
   }
   return action === 'load' ? t("加载文件失败，请重试") : t("保存原文件失败，请重试")
