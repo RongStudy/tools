@@ -1,10 +1,19 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { t, useLocale } from '../i18n'
 import { directoryErrorMessage, type DirectoryEntry, type DirectoryWorkspace } from '../utils/localDirectory'
 
 type FileEntry = Extract<DirectoryEntry, { kind: 'file' }>
 type Listing = { entries?: DirectoryEntry[]; error?: unknown }
-type Row = { entry: DirectoryEntry; parent: string; level: number }
+type Row = {
+  entry: DirectoryEntry
+  parent: string
+  level: number
+  position: number
+  siblings: number
+  start: number
+  end: number
+  hasHint: boolean
+}
 type Props = {
   workspace: DirectoryWorkspace
   activePath?: string
@@ -14,14 +23,32 @@ type Props = {
   refresh: number
 }
 
+const coarsePointer = '(pointer: coarse)'
+const scrollPadding = 8
+const overscan = 6
+
+function firstRowEndingAfter(rows: Row[], offset: number) {
+  let start = 0
+  let end = rows.length
+  while (start < end) {
+    const middle = Math.floor((start + end) / 2)
+    if (rows[middle].end <= offset) start = middle + 1
+    else end = middle
+  }
+  return start
+}
+
 export default function DirectoryTree({ workspace, activePath, onOpen, onReadError, hidden, refresh }: Props) {
   useLocale()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const expandedRef = useRef(expanded)
   const [listings, setListings] = useState(new Map<string, Listing>())
   const requests = useRef(new Map<string, symbol>())
+  const scroll = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const [focusedPath, setFocusedPath] = useState('')
+  const focusRequest = useRef<string>()
+  const [viewport, setViewport] = useState({ top: 0, height: 600, rowHeight: 30 })
   const errorHandler = useRef(onReadError)
   errorHandler.current = onReadError
 
@@ -59,15 +86,65 @@ export default function DirectoryTree({ workspace, activePath, onOpen, onReadErr
     return () => current.clear()
   }, [workspace, refresh, load])
 
-  const rows: Row[] = []
-  const visit = (parent: string, level: number) => {
-    for (const entry of listings.get(parent)?.entries ?? []) {
-      rows.push({ entry, parent, level })
-      if (entry.kind === 'directory' && expanded.has(entry.path)) visit(entry.path, level + 1)
+  const { rows, byPath, total } = useMemo(() => {
+    const rows: Row[] = []
+    const byPath = new Map<string, number>()
+    let total = 0
+    const visit = (parent: string, level: number) => {
+      const entries = listings.get(parent)?.entries ?? []
+      entries.forEach((entry, index) => {
+        const open = entry.kind === 'directory' && expanded.has(entry.path)
+        const hasHint = open && !listings.get(entry.path)?.entries?.length
+        const start = total
+        // A status message gets room to wrap without changing row offsets on resize.
+        total += hasHint ? 3 : 1
+        byPath.set(entry.path, rows.length)
+        rows.push({ entry, parent, level, position: index + 1, siblings: entries.length, start, end: total, hasHint })
+        if (open) visit(entry.path, level + 1)
+      })
     }
-  }
-  visit('', 1)
-  const tabPath = rows.some(({ entry }) => entry.path === focusedPath) ? focusedPath : rows[0]?.entry.path
+    visit('', 1)
+    return { rows, byPath, total }
+  }, [expanded, listings])
+
+  useLayoutEffect(() => {
+    const element = scroll.current!
+    const media = window.matchMedia?.(coarsePointer)
+    function measure() {
+      const height = element.clientHeight - scrollPadding
+      const top = element.scrollTop
+      const rowHeight = media?.matches ? 44 : 30
+      setViewport((previous) => {
+        const visibleHeight = height > 0 ? height : previous.height
+        return previous.top === top && previous.height === visibleHeight && previous.rowHeight === rowHeight
+          ? previous : { top, height: visibleHeight, rowHeight }
+      })
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
+    observer?.observe(element)
+    media?.addEventListener('change', measure)
+    return () => { observer?.disconnect(); media?.removeEventListener('change', measure) }
+  }, [])
+
+  useLayoutEffect(() => {
+    const path = focusRequest.current
+    if (!path) return
+    focusRequest.current = undefined
+    const row = root.current?.querySelector<HTMLButtonElement>('[tabindex="0"]')
+    if (row?.dataset.path === path) row.focus({ preventScroll: true })
+  })
+
+  const { height, rowHeight } = viewport
+  const top = Math.min(viewport.top, Math.max(0, total * rowHeight - height)) / rowHeight
+  const first = firstRowEndingAfter(rows, Math.max(0, top - overscan))
+  const last = firstRowEndingAfter(rows, top + height / rowHeight + overscan)
+  const focusedIndex = byPath.get(focusedPath)
+  const tabIndex = focusedIndex ?? firstRowEndingAfter(rows, top)
+  const visibleRows = rows.slice(first, last + 1)
+  // Keep the roving tab stop mounted even when a mouse or touch scroll moves it offscreen.
+  if (focusedIndex !== undefined && focusedIndex < first) visibleRows.unshift(rows[focusedIndex])
+  if (focusedIndex !== undefined && focusedIndex > last) visibleRows.push(rows[focusedIndex])
 
   function toggle(entry: Extract<DirectoryEntry, { kind: 'directory' }>, open: boolean) {
     const next = new Set(expandedRef.current)
@@ -82,30 +159,36 @@ export default function DirectoryTree({ workspace, activePath, onOpen, onReadErr
     setExpanded(next)
   }
 
-  function focus(path: string | undefined) {
-    if (!path) return
-    const row = Array.from(root.current?.querySelectorAll<HTMLButtonElement>('[role="treeitem"]') ?? [])
-      .find((item) => item.dataset.path === path)
-    row?.focus()
+  function focus(index: number | undefined) {
+    const row = index === undefined ? undefined : rows[index]
+    const element = scroll.current
+    if (!row || !element) return
+    const rowTop = row.start * rowHeight
+    const rowBottom = rowTop + rowHeight
+    if (rowTop < element.scrollTop) element.scrollTop = rowTop
+    else if (rowBottom > element.scrollTop + height) element.scrollTop = rowBottom - height
+    focusRequest.current = row.entry.path
+    setFocusedPath(row.entry.path)
+    setViewport((previous) => ({ ...previous, top: element.scrollTop }))
   }
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const { entry, parent } = rows[index]
     switch (event.key) {
-      case 'ArrowDown': focus(rows[index + 1]?.entry.path); break
-      case 'ArrowUp': focus(rows[index - 1]?.entry.path); break
-      case 'Home': focus(rows[0]?.entry.path); break
-      case 'End': focus(rows.at(-1)?.entry.path); break
+      case 'ArrowDown': focus(index + 1); break
+      case 'ArrowUp': focus(index - 1); break
+      case 'Home': focus(0); break
+      case 'End': focus(rows.length - 1); break
       case 'ArrowRight':
         if (entry.kind === 'directory') {
           if (expanded.has(entry.path)) {
-            if (rows[index + 1]?.parent === entry.path) focus(rows[index + 1].entry.path)
+            if (rows[index + 1]?.parent === entry.path) focus(index + 1)
           } else toggle(entry, true)
         }
         break
       case 'ArrowLeft':
         if (entry.kind === 'directory' && expanded.has(entry.path)) toggle(entry, false)
-        else focus(parent)
+        else focus(byPath.get(parent))
         break
       default: return
     }
@@ -120,32 +203,42 @@ export default function DirectoryTree({ workspace, activePath, onOpen, onReadErr
   )
 
   return (
-    <div className="folder-tree-scroll" hidden={hidden}>
-      <div ref={root} role="tree" aria-label={t('文件树')} aria-busy={!rootListing?.entries && !rootListing?.error}
-        aria-describedby={rootListing?.entries?.length ? undefined : 'folder-tree-tree-status'}>
-        {rows.map(({ entry, level }, index) => {
+    <div ref={scroll} className="folder-tree-scroll" hidden={hidden} onScroll={(event) => {
+      const top = event.currentTarget.scrollTop
+      setViewport((previous) => previous.top === top ? previous : { ...previous, top })
+    }}>
+      {rows.length > 0 && <div ref={root} className="folder-tree-items" role="tree" aria-label={t('文件树')}
+        style={{ height: total * rowHeight }}>
+        {visibleRows.map(({ entry, level, position, siblings, start, hasHint }) => {
+          const index = byPath.get(entry.path)!
           const directory = entry.kind === 'directory'
           const open = directory && expanded.has(entry.path)
-          const hint = open ? status(listings.get(entry.path)) : ''
+          const hint = hasHint ? status(listings.get(entry.path)) : ''
           return (
-            <div key={entry.path} role="presentation">
+            <div key={entry.path} className="folder-tree-item" role="presentation" style={{ top: start * rowHeight }}>
               <button type="button" role="treeitem" className="folder-tree-row" data-path={entry.path} title={entry.path}
-                aria-label={entry.path} aria-level={level} aria-expanded={directory ? open : undefined}
-                aria-selected={directory ? undefined : activePath === entry.path} tabIndex={tabPath === entry.path ? 0 : -1}
+                aria-label={entry.path} aria-level={level} aria-posinset={position} aria-setsize={siblings}
+                aria-expanded={directory ? open : undefined}
+                aria-selected={directory ? undefined : activePath === entry.path} tabIndex={tabIndex === index ? 0 : -1}
                 aria-describedby={hint ? `folder-tree-node-${index}` : undefined}
-                style={{ paddingInlineStart: `${8 + Math.min(level - 1, 12) * 12}px` }}
+                style={{ height: rowHeight, paddingInlineStart: `${8 + Math.min(level - 1, 12) * 12}px` }}
                 onFocus={() => setFocusedPath(entry.path)}
                 onKeyDown={(event) => navigate(event, index)}
-                onClick={() => entry.kind === 'directory' ? toggle(entry, !open) : onOpen(entry)}>
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true })
+                  if (entry.kind === 'directory') toggle(entry, !open)
+                  else onOpen(entry)
+                }}>
                 <span className="folder-tree-glyph" aria-hidden="true">{directory ? open ? '▾' : '▸' : '·'}</span>
                 <span className="folder-tree-name">{entry.name}</span>
               </button>
-              {hint && <div className="folder-tree-hint" id={`folder-tree-node-${index}`} role="status">{hint}</div>}
+              {hint && <div className="folder-tree-hint folder-tree-item-hint" style={{ maxHeight: rowHeight * 2 }}
+                id={`folder-tree-node-${index}`} role="status" title={hint}>{hint}</div>}
             </div>
           )
         })}
-      </div>
-      {status(rootListing) && <div id="folder-tree-tree-status" className="folder-tree-hint" role="status">{status(rootListing)}</div>}
+      </div>}
+      {!rows.length && <div className="folder-tree-hint" role="status">{status(rootListing)}</div>}
     </div>
   )
 }

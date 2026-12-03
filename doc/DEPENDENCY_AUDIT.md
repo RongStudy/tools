@@ -1,6 +1,6 @@
 # Forge 前端依赖审计
 
-审计日期为 2026 年 11 月 30 日（北京时间）。基线为 `main` 的 `da48477796a206c2aff68f881e71504e57479733`。范围覆盖 Web、Chrome MV3 和嵌入 Web 产物的 Go 发行方式，依赖范围以 npm 清单和锁文件为准。候选版本通过 registry、上游发布说明、包入口和 peer 约束评估。第 6 节记录现行版本的实测和候选版本的待验收项。
+审计日期为 2026 年 11 月 30 日（北京时间）。基线为 `main` 的 `da48477796a206c2aff68f881e71504e57479733`。范围覆盖 Web、Chrome MV3 和嵌入 Web 产物的 Go 发行方式，依赖范围以 npm 清单和锁文件为准。候选版本通过 registry、上游发布说明、包入口和 peer 约束评估。第 6 节记录原审计基线、后续复测和候选版本待验收项。
 
 ## 1. 当前依赖清单与升级对照
 
@@ -120,20 +120,24 @@ Forge 当前由 `registerMermaidLanguage` 注册着色和五个 snippet，并将
 - **编译器和 linter 应分开迁移。** ESLint 10.16.0 匹配 `@eslint/js@10.0.1`、Hooks 7.1.1 及 typescript-eslint 8.74.0。typescript-eslint 8.74.0 的 TS peer 为 `>=4.8.4 <6.1.0`，兼容 5.9.3 和候选 6.0.3，排除 7.0.2。TS 6 有默认值和弃用变化，TS 7 是原生编译器迁移，应分别验证 CLI、类型推断和 lint 生态。[TypeScript 6](https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/) · [TypeScript 7](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/) · [typescript-eslint peer](https://registry.npmjs.org/typescript-eslint/8.74.0)
 - **React 19 具备主要 peer 前提，收益和范围需单独评估。** React 19.3.1 与 React DOM 19.3.1 应同时更新，类型目标为 React 19.3.3 和 React DOM 19.3.0。现有 wrapper、Router 和 React Testing Library 接受 React 19，仍需验证 UI、渲染错误、ref 和挂卸行为。[React 19 迁移指南](https://react.dev/blog/2024/04/25/react-19-upgrade-guide)
 
-## 6. 当前行为实测与 Mermaid 迁移验收
+## 6. Mermaid 实测与迁移验收
 
-在临时输出目录构建现行 Web 和 Chrome 产物。本地 Node 25.2.1 的 42 个测试文件、411 个测试及双构建通过。Node 24 的双构建通过及 i18n 测试基线见第 5 节。现有 Mermaid 页面测试 mock 了 Mermaid 和 Monaco，真实 SVG、Canvas 和浏览器事件的结果来自 Chrome 158 Headless 对 Web 产物的 smoke。导出检查在浏览器下载入口捕获生成的 Blob，检查实际内容。Chrome 扩展构建已验证，扩展环境的浏览器交互仍待验证。
+2026 年 11 月 30 日在基线提交 `da48477796a206c2aff68f881e71504e57479733` 上构建了 Web 和 Chrome 产物。本地 Node 25.2.1 的 42 个测试文件、411 个测试及双构建通过。Node 24 的双构建通过及 i18n 测试基线见第 5 节。现有 Mermaid 页面测试 mock 了 Mermaid 和 Monaco，真实 SVG、Canvas 和浏览器事件的结果来自 Chrome 158 Headless 对 Web 产物的 smoke。导出检查在浏览器下载入口捕获生成的 Blob，检查实际内容。Chrome 扩展构建已验证，当时尚未验证扩展环境的浏览器交互。
 
-| 功能 | 当前锁定版本的结果 | 12.4.0 发布门槛 |
+| 功能 | 11 月 30 日基线与后续复测结果 | 12.4.0 待验收项 |
 | --- | --- | --- |
 | 独立 Mermaid / Markdown Mermaid | 独立默认流程图与 Markdown 内嵌流程图生成真实 SVG。Markdown 同时生成 KaTeX 数学公式。页面测试另覆盖坏图隔离和切换标签丢弃异步结果 | 至少覆盖 flowchart、sequence、class、state、ER、mindmap、显式 ELK、中文、长标签、公式标签、多个 fenced block 与错误图。验证 YAML front matter 的手动 Mermaid 模式。自动识别器当前会把首行 `---` 的 Mermaid 文件识别成 Markdown，图表类型关键字列表也需对照 v12 新图类型。[自动识别源码](../src/utils/detectFormat.ts) |
 | 深浅主题 | 通过设置切换默认流程图的深浅主题，真实 SVG 样式随之重渲染 | 比对 light/dark 的独立图和内嵌图，验证同时渲染多个图块、切换标签和快速切换主题时的配置作用域 |
 | SVG 导出 | 默认示例生成 16,562 字节 SVG，可被浏览器 XML parser 正常解析，具备 `viewBox`，含 8 个 `foreignObject` | 在独立查看器打开导出文件，检查尺寸、命名空间、文本及主题。覆盖用户 front matter、长标签、箭头及图表级样式 |
-| PNG 导出 | **当前已有基线问题。** 默认示例的 SVG 能作为 Image 解码，绘制后 `canvas.toBlob` 抛出 `SecurityError: Tainted canvases may not be exported`。对照样例禁用 HTML labels 并在手动 Mermaid 模式渲染后，成功生成 600×154 PNG。当前结果支持优先追查含 `foreignObject` 的栅格化路径 | 在 Chrome Web、MV3 及 Safari 对使用和禁用 HTML labels 的图分别验证。检查中文、主题背景、图片、长图、2× 分辨率和错误反馈。默认示例 PNG 成功是生产发布条件，需在单独授权的修复中解决或明确支持范围。[PNG 实现](../src/pages/MermaidRenderer.tsx#L616) |
+| PNG 导出 | **历史基线。** `da48477` 上，默认示例经 Blob URL 解码后在 `canvas.toBlob` 抛出画布污染错误。禁用 HTML 标签的对照样例成功生成 600×154 PNG。`beb37e4` 将中间 SVG 改为 data URL 后，`73ef962` 的默认示例和对照样例均通过复测。 | 升级后复测两种标签模式，并验证深浅主题、外部图片、长图、2× 分辨率和错误提示。[PNG 实现](../src/utils/mermaidExport.ts) |
 | 缩放和拖拽 | 独立图实测放大至 200%、复位至 100%，内嵌图实测放大至 300%。两种容器用真实鼠标事件向左拖动均滚动 55 px，内嵌图全屏和 Esc 退出通过 | 保持独立图 50–200%、内嵌图 50–300%。每档 25%。验证放大后的边界、鼠标捕获与取消、不同 `viewBox`、触屏原生滚动及全屏行为。[独立图拖动](../src/pages/MermaidRenderer.tsx#L574) · [内嵌图交互](../src/utils/mermaidBlockViewer.ts) |
 | Markdown HTML 导出 | 已捕获 HTML Blob，确认含真实内嵌 SVG 和 KaTeX 内容 | 另在离线环境打开导出文件，确认 SVG、代码高亮和 KaTeX 字体样式、居中布局、多个图块和内容安全边界。[HTML 导出](../src/pages/MermaidRenderer.tsx#L650) |
 
-候选版本结论来自发布包的 API、exports、worker 路径、engines、peer 及上游迁移说明。候选组合尚需实际安装后的 TypeScript、npm 解析、双构建和浏览器回归，本轮浏览器结果仅适用于当前锁。
+### PNG 导出复测
+
+2026 年 12 月 3 日，以提交 `73ef962f40ef9e64b7ae9650716c3170a4787f84` 的本地生产构建复测。默认流程图的 SVG 含 8 个 `foreignObject`。对照样例禁用 HTML 标签并使用中文节点。两个样例均通过实际下载检查，覆盖 macOS Chrome 158.0.8127.108、Edge 158.0.4370.45、WebKit 27.2、Colima 中的 Firefox 159.0，以及 Chromium 159.0.8154.6 加载的 MV3 扩展。检查了下载文件名、PNG 签名和与 SVG `viewBox` 对应的 2× 尺寸。默认样例在 Chromium 和 WebKit 中为 1414×447，在 Firefox 中为 1385×443。macOS Safari 27.2 另通过默认样例的 PNG Blob 和尺寸检查。
+
+候选版本结论来自发布包的 API、exports、worker 路径、engines、peer 及上游迁移说明。候选组合尚需实际安装后的 TypeScript、npm 解析、双构建和浏览器回归，浏览器实测结果适用于上文记录的提交和样例。
 
 ## 7. 建议分批升级与验证命令
 

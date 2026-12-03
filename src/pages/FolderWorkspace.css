@@ -94,7 +94,17 @@
 .folder-tree-scroll {
   flex: 1;
   overflow: auto;
+  overflow-anchor: none;
   padding: 4px;
+}
+
+.folder-tree-items {
+  position: relative;
+}
+
+.folder-tree-item {
+  position: absolute;
+  inset-inline: 0;
 }
 
 .folder-tree-row {
@@ -102,7 +112,6 @@
   align-items: center;
   gap: 7px;
   width: 100%;
-  min-height: 30px;
   padding-inline-end: 6px;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -145,6 +154,11 @@
   padding: 4px 8px;
   color: var(--color-muted);
   font-size: 0.75rem;
+}
+
+.folder-tree-item-hint {
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .folder-workspace-tabs {
@@ -285,7 +299,6 @@
 }
 
 @media (pointer: coarse) {
-  .folder-tree-row,
   .folder-workspace .btn-small,
   .folder-workspace-confirm .btn-small,
   .folder-workspace-tools select {

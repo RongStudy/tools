@@ -109,6 +109,39 @@ describe('Folder workspace', () => {
     expect(screen.getByRole('textbox', { name: 'z-dir/same.txt' })).toHaveValue('edited')
   })
 
+  it('keeps a large directory scrollable and moves keyboard focus beyond mounted rows', async () => {
+    const getFile = vi.fn(async () => new File(['last file'], 'file-0499.txt'))
+    const children = Array.from({ length: 500 }, (_, index) => ({
+      kind: 'file' as const,
+      name: `file-${String(index).padStart(4, '0')}.txt`,
+      getFile,
+      createWritable: memoryLocalFile('file.txt', '').handle.createWritable,
+    }))
+    pick(folder('project', children))
+    renderWorkspace()
+    click('Open folder')
+    const first = await tree('file-0000.txt')
+    expect(first).toHaveAttribute('aria-setsize', '500')
+    expect(screen.getAllByRole('treeitem').length).toBeLessThan(50)
+    expect(screen.queryByRole('treeitem', { name: 'file-0499.txt' })).toBeNull()
+    act(() => first.focus())
+
+    fireEvent.keyDown(first, { key: 'End' })
+    const last = await tree('file-0499.txt')
+    expect(last).toHaveFocus()
+    expect(last).toHaveAttribute('aria-posinset', '500')
+    expect(getFile).not.toHaveBeenCalled()
+    const scroll = last.closest('.folder-tree-scroll')!
+    fireEvent.scroll(scroll, { target: { scrollTop: 6000 } })
+    expect(last).toHaveFocus()
+    expect(await tree('file-0200.txt')).toBeInTheDocument()
+    expect(screen.getAllByRole('treeitem').length).toBeLessThan(50)
+    fireEvent.click(last)
+    expect(await screen.findByRole('textbox', { name: 'file-0499.txt' })).toHaveValue('last file')
+    fireEvent.keyDown(last, { key: 'Home' })
+    expect(await tree('file-0000.txt')).toHaveFocus()
+  })
+
   it('cancels, discards, and saves dirty tabs while preserving BOM', async () => {
     const file = disk('a.md', new TextEncoder().encode('\ufeffbefore'))
     pick(folder('project', [file.entry]))
