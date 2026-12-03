@@ -221,6 +221,7 @@ Web and Chrome share the same pages, components, tool registry, and tests. Vite 
 ├── go/                         # Standalone Go launcher and HTTP tests
 │   ├── cmd/forge/               # Command-line entry point
 │   └── internal/                # Server, static files, and embed directory
+├── prompts/                     # AI prompts for implementation and code review
 ├── scripts/build-go.mjs         # Frontend embedding and cross-compilation
 ├── src/
 │   ├── assets/                  # Tool icons and Lottie examples

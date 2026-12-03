@@ -218,6 +218,7 @@ Web 和 Chrome 共用页面、组件、工具注册表与测试，差异集中�
 ├── go/                          # Go 独立启动器与 HTTP 测试
 │   ├── cmd/forge/               # 命令行入口
 │   └── internal/                # 服务生命周期、静态资源与嵌入目录
+├── prompts/                     # 用于功能实现和代码审查的 AI 提示词
 ├── scripts/build-go.mjs         # 前端嵌入与跨平台编译
 ├── src/
 │   ├── assets/                  # 工具图标与内置 Lottie 示例

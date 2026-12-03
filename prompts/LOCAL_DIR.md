@@ -8,7 +8,7 @@
 
 # 开始前
 
-1. 阅读 [AGENTS.md](../AGENTS.md)、[DESIGN.md](DESIGN.md) 及 Scratch Pad 相关代码和测试。
+1. 阅读 [AGENTS.md](../AGENTS.md)、[DESIGN.md](../doc/DESIGN.md) 及 Scratch Pad 相关代码和测试。
 2. 检查现有的本地文件读写、草稿、Monaco 模型和布局实现，优先复用项目已有工具。
 3. 根据实际代码决定需要新增或修改的文件，不要为了符合预设结构而重复造轮子。
 4. 然后直接开始实现，不要停留在计划阶段，也不要要求用户确认。
@@ -95,7 +95,7 @@
 
 ## 7. 布局、无障碍和设计规范
 
-- 遵循 [DESIGN.md](DESIGN.md)，复用 `ToolLayout`、`DocumentTab`、`EditorStatusBar`、`LocalFileSave`、共享按钮和主题变量。
+- 遵循 [DESIGN.md](../doc/DESIGN.md)，复用 `ToolLayout`、`DocumentTab`、`EditorStatusBar`、`LocalFileSave`、共享按钮和主题变量。
 - 支持深色、浅色主题和中英文界面。
 - 桌面布局应保证文件树和编辑器可用，不挤压 Monaco 到不可操作的尺寸。
 - 窄窗口下提供可用的折叠、隐藏或堆叠布局；不要产生页面横向溢出。
