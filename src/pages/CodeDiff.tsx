@@ -16,7 +16,7 @@ import { useDiffEditor } from '../hooks/useDiffEditor'
 import { modelPath, useMonacoModels } from '../hooks/useMonacoModels'
 import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import { writeTextToClipboard } from '../utils/clipboard'
-import { openLocalFile, supportsFileWriteback, type OpenLocalFile } from '../utils/localFile'
+import { localTextFileLimits, openLocalFile, readLocalTextFile, supportsFileWriteback, type OpenLocalFile } from '../utils/localFile'
 import { useLocalFiles } from '../hooks/useLocalFiles'
 import LocalFileSave from '../components/LocalFileSave'
 import type { MonacoDiffEditor } from '../types/monaco'
@@ -251,7 +251,7 @@ const CodeDiff = () => {
     const request = Symbol()
     pendingLoads.current.set(key, request)
     try {
-      const text = await file.text()
+      const text = await readLocalTextFile(file, localTextFileLimits.diff)
       applyLoadedFile(documentId, type, request, file.name, text)
     } catch (error) {
       if (pendingLoads.current.get(key) === request) localFiles.reportLoadError(error)
@@ -270,7 +270,7 @@ const CodeDiff = () => {
     const request = Symbol()
     pendingLoads.current.set(key, request)
     try {
-      const opened = await openLocalFile()
+      const opened = await openLocalFile(localTextFileLimits.diff)
       applyLoadedFile(documentId, type, request, opened.name, opened.content, 'handle' in opened ? opened : undefined)
     } catch (error) {
       if (pendingLoads.current.get(key) === request) localFiles.reportLoadError(error)

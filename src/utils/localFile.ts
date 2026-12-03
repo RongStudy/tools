@@ -1,4 +1,12 @@
 import { t } from '../i18n'
+
+const MB = 1024 * 1024
+export const localTextFileLimits = {
+  scratch: 10 * MB,
+  diff: 5 * MB,
+  markdown: 2 * MB,
+} as const
+
 export type LocalFileHandle = {
   getFile: () => Promise<File>
   createWritable: () => Promise<{ write: (content: Uint8Array<ArrayBuffer>) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void> }>
@@ -33,8 +41,20 @@ export type OpenLocalFile = LoadedTextFile & {
   hasBom: boolean
 }
 
-export const readLocalFile = async (handle: LocalFileHandle): Promise<LoadedTextFile | OpenLocalFile> => {
+function checkLocalTextFileSize(file: File, maxBytes: number) {
+  if (file.size > maxBytes) {
+    throw new LocalFileError('size', t('文件 {name} 超过 {limit} MB 导入上限', { name: file.name, limit: maxBytes / MB }))
+  }
+}
+
+export const readLocalTextFile = async (file: File, maxBytes: number) => {
+  checkLocalTextFileSize(file, maxBytes)
+  return file.text()
+}
+
+export const readLocalFile = async (handle: LocalFileHandle, maxBytes: number): Promise<LoadedTextFile | OpenLocalFile> => {
   const file = await handle.getFile()
+  checkLocalTextFileSize(file, maxBytes)
   const bytes = new Uint8Array(await file.arrayBuffer())
   let content: string
   try {
@@ -46,9 +66,9 @@ export const readLocalFile = async (handle: LocalFileHandle): Promise<LoadedText
   return { handle, name: file.name, content, bytes, hasBom: hasUtf8Bom(bytes) }
 }
 
-export const openLocalFile = async (options?: FilePickerOptions) => {
+export const openLocalFile = async (maxBytes: number, options?: FilePickerOptions) => {
   const [handle] = await (window as FilePickerWindow).showOpenFilePicker!(options)
-  return readLocalFile(handle)
+  return readLocalFile(handle, maxBytes)
 }
 
 export const getDroppedFileHandle = async (item?: DataTransferItem) => {

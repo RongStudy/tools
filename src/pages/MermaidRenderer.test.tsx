@@ -132,7 +132,7 @@ describe('MermaidRenderer', () => {
     const code = '# 标题\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n```mermaid\nflowchart LR\nC --> D\n```'
     fireEvent.change(screen.getByLabelText('内容编辑器'), { target: { value: code } })
 
-    expect(await screen.findAllByText('渲染组件加载失败，请重试。')).toHaveLength(2)
+    await waitFor(() => expect(screen.getAllByText('渲染组件加载失败，请重试。')).toHaveLength(2))
     expect(mermaidRenderMock).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('heading', { name: '标题' })).toBeInTheDocument()
   })
@@ -336,6 +336,26 @@ describe('MermaidRenderer', () => {
     expect(getAsFileSystemHandle).toHaveBeenCalledOnce()
     expect(await screen.findByRole('tab', { name: 'chart.mmd' })).toHaveFocus()
     expect(screen.getByRole('button', { name: '保存到原文件' })).toBeDisabled()
+  })
+
+  it('拒绝超限的拖入文件，文件句柄超限时不回退读取快照', async () => {
+    render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+    const editor = screen.getByLabelText('内容编辑器')
+    const panel = editor.closest('.editor-panel')!
+    const snapshot = new File([], 'large.md')
+    const text = vi.spyOn(snapshot, 'text').mockResolvedValue('# Snapshot')
+    const current = new File([], 'large.md')
+    Object.defineProperty(current, 'size', { value: 2 * 1024 * 1024 + 1 })
+    const bytes = vi.spyOn(current, 'arrayBuffer')
+    const getAsFileSystemHandle = async () => ({
+      kind: 'file', ...memoryLocalFile(current.name, '').handle, getFile: async () => current,
+    })
+
+    fireEvent.drop(panel, { dataTransfer: { files: [snapshot], items: [{ kind: 'file', getAsFileSystemHandle }] } })
+    await screen.findByRole('button', { name: '关闭通知：文件 large.md 超过 2 MB 导入上限' })
+    expect(bytes).not.toHaveBeenCalled()
+    expect(text).not.toHaveBeenCalled()
+    expect(editor).toHaveValue(DEFAULT_MERMAID_CODE)
   })
 
   it('读取失败、二进制或不支持的文件不会替换已有内容', async () => {

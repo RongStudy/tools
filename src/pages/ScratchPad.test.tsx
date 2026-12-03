@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import ScratchPad from './ScratchPad'
 import { ToastProvider } from '../components/Toast'
 import { deferred, memoryLocalFile } from '../test/localFileMock'
@@ -83,8 +83,53 @@ describe('ScratchPad', () => {
     expect(screen.getByLabelText('保存到原文件状态')).toHaveTextContent('未保存')
     fireEvent.click(screen.getByRole('tab', { name: '文本 1' }))
     expect(screen.queryByRole('button', { name: '保存到原文件' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('tab', { name: 'note.txt' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'note.txt，未保存' }))
     expect(screen.getByRole('button', { name: '保存到原文件' })).toBeEnabled()
+  })
+
+  it('编辑本地文件后可用快捷键写回，关闭未保存文件前可取消', async () => {
+    const disk = memoryLocalFile('note.txt', '原文')
+    vi.stubGlobal('showOpenFilePicker', vi.fn(async () => [disk.handle]))
+    renderScratchPad()
+    fireEvent.click(screen.getByRole('button', { name: '加载文件' }))
+    await screen.findByRole('tab', { name: 'note.txt' })
+    const editor = screen.getByLabelText('scratch-editor-plaintext')
+    fireEvent.change(editor, { target: { value: '修改' } })
+    const close = screen.getByRole('button', { name: '关闭 note.txt' })
+    fireEvent.click(close)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '取消' }))
+    expect(close).toHaveFocus()
+    expect(editor).toHaveValue('修改')
+    expect(fireEvent.keyDown(editor, { key: 's', metaKey: true })).toBe(false)
+    await waitFor(() => expect(disk.text).toBe('修改'))
+    await waitFor(() => expect(screen.getByLabelText('保存到原文件状态')).toHaveTextContent('已保存'))
+  })
+
+  it('另一个文件正在写入时提示快捷键保存需要重试', async () => {
+    const first = memoryLocalFile('first.txt', '第一份原文')
+    const second = memoryLocalFile('second.txt', '第二份原文')
+    const commit = deferred<void>()
+    first.close.mockImplementationOnce(async () => { await commit.promise; first.setDisk('第一份修改') })
+    vi.stubGlobal('showOpenFilePicker', vi.fn().mockResolvedValueOnce([first.handle]).mockResolvedValueOnce([second.handle]))
+    renderScratchPad()
+
+    fireEvent.click(screen.getByRole('button', { name: '加载文件' }))
+    await screen.findByRole('tab', { name: 'first.txt' })
+    fireEvent.change(screen.getByLabelText('scratch-editor-plaintext'), { target: { value: '第一份修改' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存到原文件' }))
+    await waitFor(() => expect(first.close).toHaveBeenCalledOnce())
+
+    fireEvent.click(screen.getByRole('button', { name: '加载文件' }))
+    await screen.findByRole('tab', { name: 'second.txt' })
+    const editor = screen.getByLabelText('scratch-editor-plaintext')
+    fireEvent.change(editor, { target: { value: '第二份修改' } })
+    expect(fireEvent.keyDown(editor, { key: 's', ctrlKey: true })).toBe(false)
+    expect(screen.getByRole('button', { name: '关闭通知：正在保存文件，请完成后重试' })).toBeVisible()
+    expect(second.write).not.toHaveBeenCalled()
+
+    await act(async () => { commit.resolve(); await commit.promise })
+    fireEvent.keyDown(editor, { key: 's', ctrlKey: true })
+    await waitFor(() => expect(second.text).toBe('第二份修改'))
   })
 
   it('保存期间继续编辑，完成后仍显示未保存，后续保存提交最新内容', async () => {
@@ -122,6 +167,9 @@ describe('ScratchPad', () => {
     renderScratchPad()
     fireEvent.click(screen.getByRole('tab', { name: 'note.txt' }))
     expect(screen.getByLabelText('scratch-editor-plaintext')).toHaveValue('文件内容\n')
+    expect(screen.getByText('未连接原文件，可下载副本')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '下载副本' }))
+    expect(screen.getByRole('textbox', { name: '文件名' })).toHaveValue('note.txt')
   })
 
   it('读取文件失败时保留当前文本并提示', async () => {

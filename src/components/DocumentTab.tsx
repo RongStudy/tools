@@ -14,9 +14,10 @@ type DocumentTabProps = {
   id?: string
   panelId?: string
   onClose?: () => void
+  closeDisabled?: boolean
 }
 
-export default function DocumentTab({ name, selected, prefix, onSelect, onRename, onClose, path, dirty, detail, id, panelId }: DocumentTabProps) {
+export default function DocumentTab({ name, selected, prefix, onSelect, onRename, onClose, closeDisabled, path, dirty, detail, id, panelId }: DocumentTabProps) {
   useLocale()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(name)
@@ -65,7 +66,7 @@ export default function DocumentTab({ name, selected, prefix, onSelect, onRename
           className={`${prefix}-tab-button document-tab-button${selected ? ' is-active' : ''}`}
           style={editing ? { visibility: 'hidden' } : undefined}
           title={onRename ? t("{value0} · 双击或按 F2 重命名", { value0: name }) : label}
-          aria-label={path ? dirty ? t("{value0}，未保存", { value0: path }) : path : undefined}
+          aria-label={dirty ? t("{value0}，未保存", { value0: label }) : path}
           onClick={onSelect}
           onDoubleClick={onRename ? beginRename : undefined}
           onKeyDown={(event) => {
@@ -100,7 +101,8 @@ export default function DocumentTab({ name, selected, prefix, onSelect, onRename
         className={`${prefix}-tab-close document-tab-close`}
         aria-label={t("关闭 {value0}", { value0: label })}
         title={t("关闭 {value0}", { value0: label })}
-        onClick={onClose}
+        disabled={closeDisabled}
+        onClick={(event) => { event.currentTarget.focus(); onClose() }}
       >×</button>}
     </div>
   )

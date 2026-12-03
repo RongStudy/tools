@@ -67,3 +67,47 @@
   gap: 0.5rem;
   margin-top: 1.25rem;
 }
+
+.workspace-confirm {
+  margin: auto;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+}
+
+.workspace-confirm::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.workspace-confirm h2 {
+  margin-bottom: 8px;
+}
+
+.workspace-confirm > p {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.workspace-confirm > .save-file-error {
+  color: var(--color-danger);
+}
+
+.workspace-confirm button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.workspace-confirm .btn-primary:focus-visible {
+  outline-color: currentColor;
+}
+
+@media (pointer: coarse) {
+  .workspace-confirm button {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-confirm button {
+    transition: none;
+  }
+}

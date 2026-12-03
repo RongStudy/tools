@@ -1,5 +1,5 @@
 import Editor from '@monaco-editor/react'
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { useMatch } from 'react-router-dom'
 import DirectoryTree from '../components/DirectoryTree'
 import DocumentTab from '../components/DocumentTab'
@@ -10,22 +10,25 @@ import WorkspaceConfirm from '../components/WorkspaceConfirm'
 import { useToast } from '../components/toastContext'
 import { useDetectedLanguages } from '../hooks/useDetectedLanguages'
 import { useEscapeToClose } from '../hooks/useEscapeToClose'
+import { useMermaidPreview } from '../hooks/useMermaidPreview'
 import { modelPath, useMonacoModels } from '../hooks/useMonacoModels'
 import { t, useLocale } from '../i18n'
 import { languageEditorOptions } from '../monaco/languageCapabilities'
 import { useAppTheme } from '../themeContext'
 import { downloadFile } from '../utils/downloadFile'
-import { canPickDirectory, checkWorkspaceFileSize, directoryErrorMessage, importDirectory, isDirectoryPermissionError, pickDirectory, readWorkspaceFile, type DirectoryEntry, type DirectoryWorkspace, type WorkspaceText } from '../utils/localDirectory'
+import { canPickDirectory, checkWorkspaceFileSize, directoryErrorMessage, findWorkspaceFile, importDirectory, isDirectoryPermissionError, pickDirectory, readWorkspaceFile, type DirectoryEntry, type DirectoryWorkspace, type WorkspaceText } from '../utils/localDirectory'
 import { isFilePickerCancelled, writeLocalFile } from '../utils/localFile'
 import { detectLanguageFromFileName } from '../utils/languageDetection'
 import { editorLanguages } from '../monaco/editorLanguages'
 import './FolderWorkspace.css'
+import '../styles/markdownPreview.css'
 import '../styles/common.css'
 
 type FileEntry = Extract<DirectoryEntry, { kind: 'file' }>
 type FileTab = WorkspaceText & {
   entry: FileEntry
   language: string
+  preview?: boolean
   modelId: number
   baseline: string
   downloaded?: boolean
@@ -35,6 +38,111 @@ type Confirm = { kind: 'tab' | 'reload'; path: string } | { kind: 'workspace'; r
 const dirty = (file: FileTab) => file.content !== file.baseline
 const editorPanelId = 'folder-workspace-editor'
 const tabId = (path: string) => `folder-workspace-file-${encodeURIComponent(path)}`
+
+type PreviewNavigation = { path: string; fragment?: string }
+
+function resolvePreviewLink(currentPath: string, href: string): PreviewNavigation | undefined {
+  const hash = href.indexOf('#')
+  const fragment = hash < 0 ? undefined : decodeURIComponent(href.slice(hash + 1))
+  const pathname = (hash < 0 ? href : href.slice(0, hash)).split('?')[0]
+  if (!pathname) return { path: currentPath, fragment }
+
+  const parts = pathname.startsWith('/') ? [] : currentPath.split('/').slice(0, -1)
+  const segments = pathname.split('/').map(decodeURIComponent)
+  const last = segments.at(-1)
+  if (!last || last === '.' || last === '..') return
+  for (const name of segments.filter(Boolean)) {
+    if (name.includes('/') || name.includes('\0')) return
+    if (name === '.') continue
+    if (name === '..') {
+      if (!parts.length) return
+      parts.pop()
+    } else parts.push(name)
+  }
+  return { path: parts.join('/'), fragment }
+}
+
+function findPreviewAnchor(container: HTMLElement, fragment: string) {
+  const named = Array.from(container.querySelectorAll<HTMLElement>('[id], a[name]'))
+    .find((element) => element.id === fragment || element.getAttribute('name') === fragment)
+  if (named) return named
+
+  // Generated Markdown headings have no IDs. Match the slugs used by common Markdown links.
+  const used = new Set<string>()
+  const nextSuffix = new Map<string, number>()
+  for (const heading of container.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')) {
+    const base = (heading.textContent ?? '').trim().toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}\p{S}_\- ]/gu, '')
+      .replace(/ /g, '-')
+    let slug = base
+    if (used.has(base)) {
+      let suffix = nextSuffix.get(base) ?? 1
+      do {
+        slug = `${base}-${suffix}`
+        suffix++
+      } while (used.has(slug))
+      nextSuffix.set(base, suffix)
+    }
+    if (slug === fragment) return heading
+    used.add(slug)
+  }
+}
+
+type MarkdownPreviewProps = {
+  path: string
+  content: string
+  navigation?: PreviewNavigation
+  onNavigate: (target: PreviewNavigation) => void
+}
+
+function MarkdownPreview({ path, content, navigation, onNavigate }: MarkdownPreviewProps) {
+  const locale = useLocale()
+  const { theme } = useAppTheme()
+  const { showToast } = useToast()
+  const { html, error, activeFormat, isRendering, markdownPreviewRef } = useMermaidPreview({ documentId: path, code: content, mode: 'markdown', theme, locale })
+  const loading = Boolean(content.trim() && (!activeFormat || isRendering))
+  const regionRef = useRef<HTMLDivElement>(null)
+  const handledNavigation = useRef<PreviewNavigation>()
+
+  useEffect(() => {
+    const region = regionRef.current
+    if (!region || !navigation || handledNavigation.current === navigation || (loading && !error)) return
+    handledNavigation.current = navigation
+    const fragment = navigation.fragment
+    const container = markdownPreviewRef.current
+    const anchor = fragment && container ? findPreviewAnchor(container, fragment) : undefined
+    if (anchor) {
+      if (!anchor.hasAttribute('tabindex') && anchor.tabIndex < 0) anchor.tabIndex = -1
+      anchor.focus({ preventScroll: true })
+      anchor.scrollIntoView?.({ block: 'start' })
+    } else {
+      region.focus({ preventScroll: true })
+      if (!fragment) region.scrollTop = 0
+      else if (!error) showToast(t('未找到 Markdown 锚点：{fragment}', { fragment }), 'info')
+    }
+  }, [navigation, html, error, loading, markdownPreviewRef, showToast])
+
+  function followLink(event: MouseEvent<HTMLDivElement>) {
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null
+    const href = link?.getAttribute('href')?.trim()
+    if (href === undefined || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) return
+    if (event.type === 'auxclick' && event.button !== 1) return
+    event.preventDefault()
+    let target: PreviewNavigation | undefined
+    try { target = resolvePreviewLink(path, href) } catch { /* Invalid percent encoding. */ }
+    if (target) onNavigate(target)
+    else showToast(t('无法打开工作区链接：{link}', { link: href }), 'info')
+  }
+
+  return <div ref={regionRef} className="folder-markdown-scroll" role="region" aria-label={t('Markdown 预览')} tabIndex={0}
+    onClick={followLink} onAuxClick={followLink}>
+    {error ? <p className="folder-markdown-placeholder" role="alert">{error}</p>
+      : html ? <div ref={markdownPreviewRef} className="markdown-preview layout-centered" dangerouslySetInnerHTML={{ __html: html }} />
+        : <p className="folder-markdown-placeholder" role="status">
+          {loading ? t('正在渲染 Markdown...') : t('没有可预览的内容')}
+        </p>}
+  </div>
+}
 
 export default function FolderWorkspace() {
   const isRouteActive = Boolean(useMatch('/folder-workspace'))
@@ -128,6 +236,7 @@ function WorkspaceEditor({ session, isRouteActive, candidate, choosing, openFold
   const [tabs, setTabs] = useState<FileTab[]>([])
   const tabsRef = useRef(tabs)
   const [path, setPath] = useState('')
+  const [previewNavigation, setPreviewNavigation] = useState<PreviewNavigation>()
   const [fullscreen, setFullscreen] = useState(false)
   const [treeHidden, setTreeHidden] = useState(false)
   const [refresh, setRefresh] = useState(0)
@@ -158,6 +267,8 @@ function WorkspaceEditor({ session, isRouteActive, candidate, choosing, openFold
   const inferred = useDetectedLanguages(detectionInputs)[path] ?? 'plaintext'
   const language = active && active.language !== 'auto' ? active.language
     : fileLanguage === 'plaintext' ? inferred : fileLanguage
+  const canPreview = fileLanguage === 'markdown' || active?.language === 'markdown'
+  const showPreview = Boolean(canPreview && active?.preview)
   const names = new Map<string, number>()
   for (const tab of tabs) names.set(tab.entry.name, (names.get(tab.entry.name) ?? 0) + 1)
 
@@ -168,7 +279,7 @@ function WorkspaceEditor({ session, isRouteActive, candidate, choosing, openFold
   }, [])
 
   useEffect(() => {
-    activeTabRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    activeTabRef.current?.querySelector('[aria-selected="true"]')?.closest('.document-tab')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [path])
 
   useEffect(() => {
@@ -198,22 +309,39 @@ function WorkspaceEditor({ session, isRouteActive, candidate, choosing, openFold
     setError(directoryErrorMessage(error, action))
   }
 
-  async function openFile(entry: FileEntry) {
+  async function openFile(target: FileEntry | PreviewNavigation) {
+    const navigation = 'kind' in target ? undefined : target
+    const filePath = target.path
     const request = Symbol()
     openRequest.current = request
     setError('')
-    if (tabsRef.current.some((tab) => tab.entry.path === entry.path)) {
+    setPreviewNavigation(undefined)
+
+    const opened = tabsRef.current.find((tab) => tab.entry.path === filePath)
+    if (opened) {
       setLoadingPath(undefined)
-      setPath(entry.path)
+      if (navigation) {
+        updateTab(filePath, (tab) => ({ ...tab, preview: true }))
+        setPreviewNavigation(navigation)
+      }
+      setPath(filePath)
       return
     }
-    setLoadingPath(entry.path)
+
+    setLoadingPath(filePath)
     try {
+      const entry = 'kind' in target ? target : await findWorkspaceFile(workspace, filePath)
+      if (openRequest.current !== request) return
+      if (!entry) {
+        showToast(t('无法打开工作区链接：{link}', { link: filePath }), 'info')
+        return
+      }
       const text = await readWorkspaceFile(entry)
       if (openRequest.current !== request) return
       const modelId = ++nextModel.current
-      updateTabs((current) => [...current, { ...text, entry, language: 'auto', modelId, baseline: text.content }])
-      setPath(entry.path)
+      updateTabs((current) => [...current, { ...text, entry, language: 'auto', modelId, baseline: text.content, preview: Boolean(navigation) }])
+      setPath(filePath)
+      setPreviewNavigation(navigation)
     } catch (error) {
       if (openRequest.current === request) report(error, 'load')
     } finally {
@@ -223,6 +351,7 @@ function WorkspaceEditor({ session, isRouteActive, candidate, choosing, openFold
 
   function selectTab(filePath: string) {
     openRequest.current = undefined
+    setPreviewNavigation(undefined)
     setLoadingPath(undefined)
     setError('')
     setPath(filePath)
@@ -277,6 +406,7 @@ function WorkspaceEditor({ session, isRouteActive, candidate, choosing, openFold
   }
 
   function closeTab(tab: FileTab) {
+    if (operation.current || choosing) return
     if (dirty(tab)) {
       setError('')
       setConfirmation({ kind: 'tab', path: tab.entry.path })
@@ -438,14 +568,9 @@ function WorkspaceEditor({ session, isRouteActive, candidate, choosing, openFold
                 {tabs.map((tab) => <DocumentTab key={tab.entry.path} name={tab.entry.name} path={tab.entry.path}
                   id={tabId(tab.entry.path)} panelId={editorPanelId}
                   detail={(names.get(tab.entry.name) ?? 0) > 1 ? tab.entry.path.slice(0, -tab.entry.name.length) || './' : undefined}
-                  prefix="folder-workspace" dirty={dirty(tab)} selected={tab.entry.path === path} onSelect={() => selectTab(tab.entry.path)} />)}
+                  prefix="folder-workspace" dirty={dirty(tab)} selected={tab.entry.path === path} onSelect={() => selectTab(tab.entry.path)}
+                  closeDisabled={Boolean(busy) || choosing} onClose={() => closeTab(tab)} />)}
               </div>}
-              {active && <button type="button" className="btn-small folder-workspace-tab-close"
-                aria-label={t('关闭 {value0}', { value0: path })} title={t('关闭 {value0}', { value0: path })}
-                disabled={Boolean(busy) || choosing} onClick={(event) => {
-                  event.currentTarget.focus()
-                  closeTab(active)
-                }}>×</button>}
             </div>
             <div className="folder-workspace-tools">
               <label>
@@ -459,6 +584,15 @@ function WorkspaceEditor({ session, isRouteActive, candidate, choosing, openFold
                   </option>)}
                 </select>
               </label>
+              {canPreview && <div className="folder-markdown-modes" role="group" aria-label={t('Markdown 视图')}>
+                <button type="button" className="btn-small" aria-pressed={!showPreview}
+                  onClick={() => {
+                    setPreviewNavigation(undefined)
+                    updateTab(path, (tab) => ({ ...tab, preview: false }))
+                  }}>{t('源码')}</button>
+                <button type="button" className="btn-small" aria-pressed={showPreview}
+                  onClick={() => updateTab(path, (tab) => ({ ...tab, preview: true }))}>{t('预览')}</button>
+              </div>}
               {active?.disk && <button type="button" className="btn-small" disabled={Boolean(busy)} onClick={(event) => {
                 event.currentTarget.focus()
                 if (dirty(active)) { setError(''); setConfirmation({ kind: 'reload', path }) }
@@ -469,12 +603,19 @@ function WorkspaceEditor({ session, isRouteActive, candidate, choosing, openFold
             </div>
             <div className="folder-workspace-edit" id={editorPanelId} role={active ? 'tabpanel' : 'region'}
               aria-labelledby={active ? tabId(path) : undefined} aria-label={active ? undefined : t('文件编辑区')}>
-              {active ? <Editor height="100%" path={pathFor(active)} keepCurrentModel onMount={(_editor, monaco) => registerMonaco(monaco)}
-                language={language}
-                value={active.content} onChange={(content) => updateTab(path, (tab) => ({ ...tab, content: content ?? '' }))}
-                theme={monacoTheme} loading={<div className="monaco-loading">{t('编辑器加载中')}</div>}
-                options={{ ...languageEditorOptions, minimap: { enabled: false }, fontSize: 14, wordWrap: 'on', automaticLayout: true,
-                  scrollBeyondLastLine: false, ariaLabel: path }} />
+              {active ? <>
+                <div className="folder-workspace-source" hidden={showPreview}>
+                  <Editor height="100%" path={pathFor(active)} keepCurrentModel onMount={(_editor, monaco) => registerMonaco(monaco)}
+                    language={language}
+                    value={active.content} onChange={(content) => updateTab(path, (tab) => ({ ...tab, content: content ?? '' }))}
+                    theme={monacoTheme} loading={<div className="monaco-loading">{t('编辑器加载中')}</div>}
+                    options={{ ...languageEditorOptions, minimap: { enabled: false }, fontSize: 14, wordWrap: 'on', automaticLayout: true,
+                      scrollBeyondLastLine: false, ariaLabel: path }} />
+                </div>
+                {showPreview && <MarkdownPreview key={pathFor(active)} path={path} content={active.content}
+                  navigation={previewNavigation?.path === path ? previewNavigation : undefined}
+                  onNavigate={(target) => { void openFile(target) }} />}
+              </>
                 : <div className="folder-workspace-empty">
                   <p>{t('从文件树打开文本文件')}</p>
                 </div>}

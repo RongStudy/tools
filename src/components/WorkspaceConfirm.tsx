@@ -28,7 +28,7 @@ export default function WorkspaceConfirm({ title, description, onCancel, childre
     }
   }, [])
   return (
-    <dialog className="folder-workspace-confirm save-file-dialog" ref={dialog} aria-labelledby={titleId} aria-describedby={descriptionId}
+    <dialog className="workspace-confirm save-file-dialog" ref={dialog} aria-labelledby={titleId} aria-describedby={descriptionId}
       aria-modal="true" aria-busy={busy} onCancel={(event) => { event.preventDefault(); if (!busy) onCancel() }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {

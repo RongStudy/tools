@@ -33,10 +33,11 @@ import ToolLayout from '../components/ToolLayout'
 import ToolOptions from '../components/ToolOptions'
 import { useAppTheme } from '../themeContext'
 import { downloadMarkdownHtml, downloadMermaidPng, downloadMermaidSvg } from '../utils/mermaidExport'
-import { getDroppedFileHandle, openLocalFile, readLocalFile, supportsFileWriteback, type LoadedTextFile, type OpenLocalFile } from '../utils/localFile'
+import { getDroppedFileHandle, LocalFileError, localTextFileLimits, openLocalFile, readLocalFile, readLocalTextFile, supportsFileWriteback, type LoadedTextFile, type OpenLocalFile } from '../utils/localFile'
 import { DEFAULT_MARKDOWN_CODE } from '../utils/markdownExample'
 import type { MarkdownLayout } from '../utils/markdownRenderer'
 import './MermaidRenderer.css'
+import '../styles/markdownPreview.css'
 
 const MERMAID_DRAFT_KEY = 'dev-tools:mermaid-renderer:draft'
 const MERMAID_SPLIT_RATIO_KEY = 'dev-tools:mermaid-renderer:split-ratio'
@@ -343,7 +344,7 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     }
     const sequence = ++fileReadSequenceRef.current
     try {
-      const file = await openLocalFile({ types: [{ accept: { 'text/plain': SUPPORTED_TEXT_EXTENSIONS } }] })
+      const file = await openLocalFile(localTextFileLimits.markdown, { types: [{ accept: { 'text/plain': SUPPORTED_TEXT_EXTENSIONS } }] })
       if (sequence === fileReadSequenceRef.current && acceptsFile(file.name)) loadDocument(file)
     } catch (error) {
       if (sequence === fileReadSequenceRef.current) localFiles.reportLoadError(error)
@@ -358,7 +359,10 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
         const handle = await getDroppedFileHandle(item)
         if (sequence !== fileReadSequenceRef.current) return
         if (handle) {
-          const opened = await readLocalFile(handle).catch(() => null)
+          const opened = await readLocalFile(handle, localTextFileLimits.markdown).catch((error: unknown) => {
+            if (error instanceof LocalFileError) throw error
+            return null
+          })
           if (sequence !== fileReadSequenceRef.current) return
           if (opened) {
             if (acceptsFile(opened.name)) loadDocument(opened)
@@ -366,11 +370,13 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
           }
         }
       }
-      const content = await file.text()
+      const content = await readLocalTextFile(file, localTextFileLimits.markdown)
       if (sequence !== fileReadSequenceRef.current) return
       loadDocument({ name: file.name, content: content.replace(/^\uFEFF/, '') })
-    } catch {
-      if (sequence === fileReadSequenceRef.current) showToast(t("读取文件失败：{value0}", { value0: file.name }), 'error')
+    } catch (error) {
+      if (sequence !== fileReadSequenceRef.current) return
+      if (error instanceof LocalFileError) localFiles.reportLoadError(error)
+      else showToast(t("读取文件失败：{value0}", { value0: file.name }), 'error')
     }
   }
 

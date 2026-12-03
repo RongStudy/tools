@@ -95,6 +95,8 @@ const languageMap: Record<string, string> = {
   
   // Markdown
   'md': 'markdown',
+  'mdown': 'markdown',
+  'mkd': 'markdown',
   'markdown': 'markdown',
   
   // Vue/Svelte

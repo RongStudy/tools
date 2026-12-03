@@ -31,7 +31,12 @@ export function useLocalFiles() {
 
   const save = async (key: string, content: string) => {
     const opened = files[key]
-    if (!opened || opened.content === content || busyRef.current) return
+    if (!opened) return
+    if (busyRef.current) {
+      showToast(t("正在保存文件，请完成后重试"), 'info')
+      return
+    }
+    if (opened.content === content) return
     busyRef.current = true
     setSavingFile(opened)
     try {

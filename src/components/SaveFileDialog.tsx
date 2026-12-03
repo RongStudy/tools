@@ -24,15 +24,16 @@ const SaveFileDialog = ({ content, defaultFilename, mimeType, onClose }: SaveFil
   const inputId = useId()
   const errorId = useId()
   const helpId = useId()
-  const extension = defaultFilename.slice(defaultFilename.lastIndexOf('.'))
+  const extensionIndex = defaultFilename.lastIndexOf('.')
+  const extension = extensionIndex > 0 ? defaultFilename.slice(extensionIndex) : ''
   const { showToast } = useToast()
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     inputRef.current?.focus()
-    inputRef.current?.setSelectionRange(0, defaultFilename.lastIndexOf('.'))
+    inputRef.current?.setSelectionRange(0, extensionIndex > 0 ? extensionIndex : defaultFilename.length)
     return () => { previousFocus?.focus() }
-  }, [defaultFilename])
+  }, [defaultFilename, extensionIndex])
 
   const handleKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
     if (event.nativeEvent.isComposing) return
@@ -82,8 +83,8 @@ const SaveFileDialog = ({ content, defaultFilename, mimeType, onClose }: SaveFil
       <form ref={dialogRef} className="save-file-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={save} onKeyDown={handleKeyDown}>
         <h2 id={titleId}>{t("保存到文件")}</h2>
         <label htmlFor={inputId}>{t("文件名")}</label>
-        <input ref={inputRef} id={inputId} value={filename} onChange={(event) => { setFilename(event.target.value); setError('') }} aria-invalid={Boolean(error)} aria-describedby={error ? `${helpId} ${errorId}` : helpId} autoComplete="off" />
-        <p id={helpId} className="save-file-help">{t("未填写扩展名时，自动添加")}{extension}</p>
+        <input ref={inputRef} id={inputId} value={filename} onChange={(event) => { setFilename(event.target.value); setError('') }} aria-invalid={Boolean(error)} aria-describedby={[extension && helpId, error && errorId].filter(Boolean).join(' ') || undefined} autoComplete="off" />
+        {extension && <p id={helpId} className="save-file-help">{t("未填写扩展名时，自动添加")}{extension}</p>}
         {error && <p id={errorId} className="save-file-error" role="alert">{error}</p>}
         <div className="save-file-actions">
           <button type="button" className="btn btn-secondary" onClick={onClose}>{t("取消")}</button>

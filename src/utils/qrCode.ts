@@ -1,5 +1,6 @@
 import QRCode from 'qrcode'
 import { t } from '../i18n'
+import { runWorkerTask, workerTaskCancelled } from './workerTask'
 
 export const QR_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp']
 export const MAX_QR_IMAGE_BYTES = 10 * 1024 * 1024
@@ -29,9 +30,8 @@ export const generateUrlQr = async (text: string, size: QrSize): Promise<string>
   }
 }
 
-const cancelled = () => new DOMException('Cancelled', 'AbortError')
 const readQrPixels = (file: File, signal: AbortSignal): Promise<ImageData> => {
-  if (signal.aborted) return Promise.reject(cancelled())
+  if (signal.aborted) return Promise.reject(workerTaskCancelled())
   if (!QR_IMAGE_TYPES.includes(file.type)) return Promise.reject(new Error(t('请选择 PNG、JPEG、WebP、GIF 或 BMP 图片')))
   if (file.size > MAX_QR_IMAGE_BYTES) return Promise.reject(new Error(t('图片不能超过 10 MB')))
   return new Promise((resolve, reject) => {
@@ -43,7 +43,7 @@ const readQrPixels = (file: File, signal: AbortSignal): Promise<ImageData> => {
       signal.removeEventListener('abort', abort)
       URL.revokeObjectURL(url)
     }
-    const abort = () => { cleanup(); image.src = ''; reject(cancelled()) }
+    const abort = () => { cleanup(); image.src = ''; reject(workerTaskCancelled()) }
     signal.addEventListener('abort', abort, { once: true })
     image.onerror = () => { cleanup(); reject(new Error(t('无法读取图片，请选择有效的图片文件'))) }
     image.onload = () => {
@@ -70,19 +70,16 @@ const readQrPixels = (file: File, signal: AbortSignal): Promise<ImageData> => {
 
 export const decodeQrImage = async (file: File, signal: AbortSignal): Promise<string> => {
   const pixels = await readQrPixels(file, signal)
-  if (signal.aborted) throw cancelled()
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('../workers/qr.worker.ts', import.meta.url), { type: 'module' })
-    const cleanup = () => { clearTimeout(timer); signal.removeEventListener('abort', abort); worker.terminate() }
-    const abort = () => { cleanup(); reject(cancelled()) }
-    const timer = setTimeout(() => { cleanup(); reject(new Error(t('解析超时，请裁剪二维码区域后重试'))) }, 15_000)
-    signal.addEventListener('abort', abort, { once: true })
-    worker.onmessage = (event: MessageEvent<{ content?: string }>) => {
-      cleanup()
-      if (event.data.content) resolve(event.data.content)
-      else reject(new Error(t('未识别到二维码，请使用清晰、完整的二维码图片')))
-    }
-    worker.onerror = () => { cleanup(); reject(new Error(t('图片解析失败，请重试'))) }
-    worker.postMessage({ data: pixels.data, width: pixels.width, height: pixels.height }, [pixels.data.buffer])
-  })
+  const response = await runWorkerTask<{ content?: string }>(
+    () => new Worker(new URL('../workers/qr.worker.ts', import.meta.url), { type: 'module' }),
+    (worker) => worker.postMessage({ data: pixels.data, width: pixels.width, height: pixels.height }, [pixels.data.buffer]),
+    {
+      signal,
+      timeoutMs: 15_000,
+      timeoutMessage: t('解析超时，请裁剪二维码区域后重试'),
+      failureMessage: t('图片解析失败，请重试'),
+    },
+  )
+  if (response.content) return response.content
+  throw new Error(t('未识别到二维码，请使用清晰、完整的二维码图片'))
 }

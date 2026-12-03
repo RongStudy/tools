@@ -134,14 +134,12 @@
 
 .folder-tree-row:focus-visible,
 .folder-workspace button:focus-visible,
-.folder-workspace-tools select:focus-visible,
-.folder-workspace-confirm button:focus-visible {
+.folder-workspace-tools select:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 
-.folder-workspace-start .btn-primary:focus-visible,
-.folder-workspace-confirm .btn-primary:focus-visible {
+.folder-workspace-start .btn-primary:focus-visible {
   outline-color: currentColor;
 }
 
@@ -167,15 +165,6 @@
   min-width: 0;
   overflow: hidden;
   border-bottom: 1px solid var(--color-border);
-}
-
-.folder-workspace-tab-close {
-  flex: 0 0 32px;
-  align-self: center;
-  min-width: 32px;
-  margin-inline: 4px;
-  padding: 0;
-  font-size: 1.125rem;
 }
 
 .folder-workspace-tools {
@@ -207,6 +196,48 @@
   overflow: hidden;
 }
 
+.folder-workspace-source,
+.folder-markdown-scroll {
+  height: 100%;
+  min-width: 0;
+}
+
+.folder-markdown-scroll {
+  overflow: auto;
+  padding: clamp(12px, 2vw, 24px);
+}
+
+.folder-markdown-scroll:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.folder-markdown-placeholder {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.folder-markdown-placeholder[role='alert'] {
+  color: var(--color-danger);
+}
+
+.folder-markdown-modes {
+  display: inline-flex;
+  border-radius: 6px;
+  background: var(--color-surface-muted);
+}
+
+.folder-markdown-modes .btn-small {
+  border-color: transparent;
+  background: transparent;
+}
+
+.folder-markdown-modes .btn-small[aria-pressed='true'] {
+  border-color: var(--color-primary-border);
+  background: var(--color-surface);
+  font-weight: 600;
+}
+
 .folder-workspace-empty {
   display: grid;
   align-content: center;
@@ -231,29 +262,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.folder-workspace-confirm {
-  margin: auto;
-  max-width: calc(100% - 24px);
-  max-height: calc(100% - 24px);
-}
-
-.folder-workspace-confirm::backdrop {
-  background: rgba(0, 0, 0, 0.65);
-}
-
-.folder-workspace-confirm h2 {
-  margin-bottom: 8px;
-}
-
-.folder-workspace-confirm > p {
-  color: var(--color-muted);
-  font-size: 0.875rem;
-}
-
-.folder-workspace-confirm > .save-file-error {
-  color: var(--color-danger);
 }
 
 .folder-confirm-files {
@@ -300,15 +308,13 @@
 
 @media (pointer: coarse) {
   .folder-workspace .btn-small,
-  .folder-workspace-confirm .btn-small,
   .folder-workspace-tools select {
     min-height: 44px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .folder-workspace button,
-  .folder-workspace-confirm button {
+  .folder-workspace button {
     transition: none;
   }
 }

@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { memoryLocalFile } from '../test/localFileMock'
-import { LocalFileError, localFileErrorMessage, openLocalFile, writeLocalFile } from './localFile'
+import { LocalFileError, localFileErrorMessage, openLocalFile, readLocalTextFile, writeLocalFile } from './localFile'
 
 afterEach(() => vi.unstubAllGlobals())
 
 const open = async (disk: ReturnType<typeof memoryLocalFile>) => {
   vi.stubGlobal('showOpenFilePicker', vi.fn(async () => [disk.handle]))
-  return openLocalFile()
+  return openLocalFile(10 * 1024 * 1024)
 }
 
 const openWritable = async (disk: ReturnType<typeof memoryLocalFile>) => {
@@ -63,6 +63,27 @@ describe('localFile', () => {
     expect(disk.abort).toHaveBeenCalledOnce()
     await writeLocalFile(opened, '重试')
     expect(disk.text).toBe('重试')
+  })
+
+  it('在读取正文前拒绝超限的文件，允许恰好等于上限', async () => {
+    const limit = 2 * 1024 * 1024
+    const file = new File([], 'large.md')
+    const bytes = vi.spyOn(file, 'arrayBuffer').mockResolvedValue(new ArrayBuffer(0))
+    const text = vi.spyOn(file, 'text').mockResolvedValue('内容')
+    const handle = { ...memoryLocalFile(file.name, '').handle, getFile: async () => file }
+    vi.stubGlobal('showOpenFilePicker', vi.fn(async () => [handle]))
+
+    Object.defineProperty(file, 'size', { value: limit + 1, configurable: true })
+    await expect(openLocalFile(limit)).rejects.toMatchObject({ code: 'size', message: '文件 large.md 超过 2 MB 导入上限' })
+    await expect(readLocalTextFile(file, limit)).rejects.toMatchObject({ code: 'size' })
+    expect(bytes).not.toHaveBeenCalled()
+    expect(text).not.toHaveBeenCalled()
+
+    Object.defineProperty(file, 'size', { value: limit })
+    await expect(openLocalFile(limit)).resolves.toMatchObject({ name: 'large.md' })
+    await expect(readLocalTextFile(file, limit)).resolves.toBe('内容')
+    expect(bytes).toHaveBeenCalledOnce()
+    expect(text).toHaveBeenCalledOnce()
   })
 
   it('明确区分权限、冲突和其他错误', () => {

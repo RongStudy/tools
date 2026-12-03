@@ -3,7 +3,7 @@ import EditorStatusBar from '../components/EditorStatusBar'
 import DocumentTab from '../components/DocumentTab'
 import { useDetectedLanguages } from '../hooks/useDetectedLanguages'
 import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
-import { useMemo, useState, useCallback, useEffect, useRef, type ChangeEvent } from 'react'
+import { useMemo, useState, useCallback, useEffect, useRef, type ChangeEvent, type KeyboardEvent } from 'react'
 import Editor from '@monaco-editor/react'
 import EditorLanguageTools, { type EditorLanguageBinding } from '../components/EditorLanguageTools'
 import { languageEditorOptions } from '../monaco/languageCapabilities'
@@ -11,12 +11,13 @@ import { modelPath, useMonacoModels } from '../hooks/useMonacoModels'
 import ToolLayout from '../components/ToolLayout'
 import ToolOptions from '../components/ToolOptions'
 import SaveFileDialog, { type SaveFileRequest } from '../components/SaveFileDialog'
+import WorkspaceConfirm from '../components/WorkspaceConfirm'
 import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import { useToast } from '../components/toastContext'
 import { useAppTheme } from '../themeContext'
 import { writeTextToClipboard } from '../utils/clipboard'
 import { formatCurl, isCurlCommand } from '../utils/curlFormatter'
-import { openLocalFile, supportsFileWriteback, type OpenLocalFile } from '../utils/localFile'
+import { fileErrorName, localTextFileLimits, openLocalFile, readLocalTextFile, supportsFileWriteback, type OpenLocalFile } from '../utils/localFile'
 import { useLocalFiles } from '../hooks/useLocalFiles'
 import LocalFileSave from '../components/LocalFileSave'
 import { editorLanguages } from '../monaco/editorLanguages'
@@ -34,6 +35,7 @@ type ScratchPane = {
   id: string
   content: string
   language: string
+  fileName?: string
 }
 
 type ScratchDocument = {
@@ -59,6 +61,7 @@ type LegacyScratchPadDraft = {
   content: string
   fontSize: number
 }
+type ScratchClose = { documentId: string; paneId?: string }
 
 const createPane = (content = '', language = 'auto'): ScratchPane => ({
   id: `pane-${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -98,6 +101,7 @@ const isScratchPane = (value: unknown): value is ScratchPane => {
   return typeof pane.id === 'string'
     && typeof pane.content === 'string'
     && typeof pane.language === 'string'
+    && (pane.fileName === undefined || typeof pane.fileName === 'string')
 }
 
 const normalizeDocument = (value: unknown): ScratchDocument | null => {
@@ -169,6 +173,7 @@ const ScratchPad = () => {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [selectedPaneIds, setSelectedPaneIds] = useState<Record<string, string>>({})
   const [saveRequest, setSaveRequest] = useState<SaveFileRequest | null>(null)
+  const [closeRequest, setCloseRequest] = useState<ScratchClose>()
   const [paneBindings, setPaneBindings] = useState<Record<string, EditorLanguageBinding>>({})
   const fileInputRef = useRef<HTMLInputElement>(null)
   const tabListRef = useRef<HTMLDivElement>(null)
@@ -185,12 +190,17 @@ const ScratchPad = () => {
   }, [paneIdsKey])
   const activeDocument = documents.find((document) => document.id === activeDocumentId) ?? documents[0]
   const { panes } = activeDocument
-  const languageInputs = useMemo(() => panes.map((pane) => ({ ...pane, id: `${activeDocument.id}/${pane.id}` })), [activeDocument.id, panes])
+  const languageInputs = useMemo(() => panes.map((pane) => ({ ...pane, filename: pane.fileName, id: `${activeDocument.id}/${pane.id}` })), [activeDocument.id, panes])
   const detectedLanguages = useDetectedLanguages(languageInputs)
   const registerMonaco = useMonacoModels(documents.flatMap((document) => document.panes.map((pane) => modelPath('scratch', document.id, pane.id))))
   const selectedPaneIndex = Math.max(0, panes.findIndex((pane) => pane.id === selectedPaneIds[activeDocument.id]))
   const selectedPane = panes[selectedPaneIndex]
   const selectedFile = localFiles.files[selectedPane.id]
+  const hasUnsavedFile = (pane: ScratchPane) => {
+    const file = localFiles.files[pane.id]
+    return file !== undefined && file.content !== pane.content
+  }
+  const isSavingPane = (pane: ScratchPane) => localFiles.savingFile !== null && localFiles.savingFile === localFiles.files[pane.id]
   const { showToast } = useToast()
 
   const draft = useMemo(() => ({ activeDocumentId, documents, fontSize }), [activeDocumentId, documents, fontSize])
@@ -206,6 +216,7 @@ const ScratchPad = () => {
       setActiveDocumentId(next.activeDocumentId)
       setFontSize(next.fontSize)
       setSaveRequest(null)
+      setCloseRequest(undefined)
     },
   })
 
@@ -254,11 +265,20 @@ const ScratchPad = () => {
 
   const removePane = (paneId: string) => {
     if (panes.length <= 1) return
+    const pane = panes.find((item) => item.id === paneId)
+    if (!pane || isSavingPane(pane)) return
+    if (hasUnsavedFile(pane)) {
+      setCloseRequest({ documentId: activeDocument.id, paneId })
+      return
+    }
+    discardPane(activeDocument.id, paneId)
+  }
+
+  const discardPane = (documentId: string, paneId: string) => {
     localFiles.remove(paneId)
-    updateActiveDocument((document) => {
-      if (document.panes.length <= 1) return document
-      return { ...document, panes: document.panes.filter((pane) => pane.id !== paneId) }
-    })
+    setDocuments((current) => current.map((document) => document.id === documentId
+      ? { ...document, panes: document.panes.filter((pane) => pane.id !== paneId) }
+      : document))
   }
 
   const clearAllPanes = () => {
@@ -275,7 +295,7 @@ const ScratchPad = () => {
   }
 
   const addFileDocument = (name: string, content: string, opened?: OpenLocalFile) => {
-    const pane = createPane(content)
+    const pane = { ...createPane(content), fileName: name }
     const document: ScratchDocument = {
       id: `scratch-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       name,
@@ -293,7 +313,7 @@ const ScratchPad = () => {
     const request = Symbol()
     pendingLoads.current.add(request)
     try {
-      const content = await file.text()
+      const content = await readLocalTextFile(file, localTextFileLimits.scratch)
       if (pendingLoads.current.has(request)) addFileDocument(file.name, content)
     } catch (error) {
       localFiles.reportLoadError(error)
@@ -301,6 +321,7 @@ const ScratchPad = () => {
   }
 
   const chooseFile = async () => {
+    if (pendingLoads.current.size) return
     if (!supportsFileWriteback()) {
       fileInputRef.current?.click()
       return
@@ -308,26 +329,42 @@ const ScratchPad = () => {
     const request = Symbol()
     pendingLoads.current.add(request)
     try {
-      const opened = await openLocalFile()
+      const opened = await openLocalFile(localTextFileLimits.scratch)
       if (pendingLoads.current.has(request)) addFileDocument(opened.name, opened.content, 'handle' in opened ? opened : undefined)
     } catch (error) {
-      localFiles.reportLoadError(error)
+      if (pendingLoads.current.has(request) && fileErrorName(error) === 'SecurityError') fileInputRef.current?.click()
+      else if (pendingLoads.current.has(request)) localFiles.reportLoadError(error)
     } finally { pendingLoads.current.delete(request) }
   }
 
   const closeDocument = (documentId: string) => {
-    if (documents.length === 1) {
-      clearAllPanes()
+    const document = documents.find((item) => item.id === documentId)
+    if (!document || documents.length === 1 || document.panes.some(isSavingPane)) return
+    if (document.panes.some(hasUnsavedFile)) {
+      setCloseRequest({ documentId })
       return
     }
+    discardDocument(documentId)
+  }
 
+  const discardDocument = (documentId: string) => {
     const currentIndex = documents.findIndex((document) => document.id === documentId)
-    localFiles.remove(...documents[currentIndex].panes.map((pane) => pane.id))
     const nextActiveDocument = documents[currentIndex + 1] ?? documents[currentIndex - 1]
+    if (currentIndex < 0 || !nextActiveDocument) return
+    localFiles.remove(...documents[currentIndex].panes.map((pane) => pane.id))
     setDocuments((currentDocuments) => currentDocuments.filter((document) => document.id !== documentId))
     if (documentId === activeDocumentId) {
       setActiveDocumentId(nextActiveDocument.id)
     }
+    requestAnimationFrame(() => tabListRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus())
+  }
+
+  const confirmClose = () => {
+    if (!closeRequest) return
+    const { documentId, paneId } = closeRequest
+    if (paneId) discardPane(documentId, paneId)
+    else discardDocument(documentId)
+    setCloseRequest(undefined)
   }
 
   const zoomIn = () => setFontSize((size) => Math.min(MAX_FONT_SIZE, size + 1))
@@ -367,12 +404,22 @@ const ScratchPad = () => {
       : { ...current, [activeDocument.id]: paneId })
   }
 
-  const saveSelectedPane = () => {
+  const downloadPane = (pane: ScratchPane, index: number) => {
     setSaveRequest({
-      content: selectedPane.content,
-      defaultFilename: `${activeDocument.name}-栏 ${selectedPaneIndex + 1}.txt`,
+      content: localFiles.files[pane.id]?.hasBom ? `\ufeff${pane.content}` : pane.content,
+      defaultFilename: pane.fileName ?? `${activeDocument.name}-栏 ${index + 1}.txt`,
       mimeType: 'text/plain;charset=utf-8',
     })
+  }
+
+  const handlePaneSave = (event: KeyboardEvent, pane: ScratchPane, index: number) => {
+    if (event.nativeEvent.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey)
+      || event.key.toLowerCase() !== 's' || !pane.fileName) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.repeat) return
+    if (localFiles.files[pane.id]) void localFiles.save(pane.id, pane.content)
+    else downloadPane(pane, index)
   }
 
   const totalChars = panes.reduce((sum, pane) => sum + pane.content.length, 0)
@@ -419,15 +466,15 @@ const ScratchPad = () => {
       <button type="button" onClick={chooseFile} className="btn-small" title={t("加载本地文件")}>
         {t("加载文件")}</button>
       <LocalFileSave file={selectedFile} content={selectedPane.content} label={t("保存到原文件")}
-        saving={localFiles.savingFile === selectedFile} disabled={localFiles.savingFile !== null}
+        saving={isSavingPane(selectedPane)} disabled={localFiles.savingFile !== null}
         onSave={() => localFiles.save(selectedPane.id, selectedPane.content)} />
       <button
         type="button"
-        onClick={saveSelectedPane}
+        onClick={() => downloadPane(selectedPane, selectedPaneIndex)}
         className="btn-small"
-        title={t("保存栏 {value0} 到本地文件", { value0: selectedPaneIndex + 1 })}
+        title={selectedPane.fileName ? t("下载副本") : t("保存栏 {value0} 到本地文件", { value0: selectedPaneIndex + 1 })}
       >
-        {t("保存本栏")}</button>
+        {selectedPane.fileName ? t("下载副本") : t("保存本栏")}</button>
       <small className="scratch-char-count">{totalChars.toLocaleString()} {t("字符")}</small>
       <button
         type="button"
@@ -457,6 +504,8 @@ const ScratchPad = () => {
                   prefix="scratch"
                   name={document.name}
                   selected={document.id === activeDocumentId}
+                  dirty={document.panes.some(hasUnsavedFile)}
+                  closeDisabled={document.panes.some(isSavingPane)}
                   onSelect={() => setActiveDocumentId(document.id)}
                   onRename={(name) => setDocuments((current) => current.map((item) => item.id === document.id ? { ...item, name } : item))}
                   onClose={documents.length > 1 ? () => closeDocument(document.id) : undefined}
@@ -485,6 +534,7 @@ const ScratchPad = () => {
               key={pane.id}
               onPointerDownCapture={() => selectPane(pane.id)}
               onFocusCapture={() => selectPane(pane.id)}
+              onKeyDownCapture={(event) => handlePaneSave(event, pane, index)}
             >
               <div className="panel-header scratch-pane-header">
                 <span className="scratch-pane-label">{t("栏")}{index + 1}</span>
@@ -520,6 +570,7 @@ const ScratchPad = () => {
                 {panes.length > 1 && (
                   <button
                     onClick={() => removePane(pane.id)}
+                    disabled={isSavingPane(pane)}
                     className="scratch-pane-close"
                     aria-label={t("关闭栏 {value0}", { value0: index + 1 })}
                     title={t("关闭栏 {value0}", { value0: index + 1 })}
@@ -553,12 +604,18 @@ const ScratchPad = () => {
                   }}
                 />
               </div>
-              <EditorStatusBar text={pane.content} label={t("临时文本栏 {value0}", { value0: index + 1 })} />
+              <EditorStatusBar text={pane.content} label={t("临时文本栏 {value0}", { value0: index + 1 })}>
+                {pane.fileName && !localFiles.files[pane.id] && <span role="status" title={t("未连接原文件，可下载副本")}>{t("未连接原文件，可下载副本")}</span>}
+              </EditorStatusBar>
             </div>
           ))}
         </div>
       </div>
       {saveRequest && <SaveFileDialog {...saveRequest} onClose={() => setSaveRequest(null)} />}
+      {closeRequest && <WorkspaceConfirm title={t('有未保存的文件')}
+        description={t('关闭将丢弃尚未写回原文件的修改。')} onCancel={() => setCloseRequest(undefined)} busy={false}>
+        <button type="button" className="btn btn-danger" onClick={confirmClose}>{t('丢弃并关闭')}</button>
+      </WorkspaceConfirm>}
     </ToolLayout>
   )
 }

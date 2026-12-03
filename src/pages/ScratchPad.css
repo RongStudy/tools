@@ -61,6 +61,21 @@
   padding-inline: 8px;
 }
 
+.scratch-file-actions .local-file-status {
+  min-width: 4.25em;
+}
+
+.scratch-file-actions .local-file-save .btn-small:not(:disabled) {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary-soft);
+  color: var(--color-text);
+}
+
+.scratch-file-actions .local-file-save .btn-small:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--color-surface-raised);
+}
+
 @media (pointer: coarse) {
   .scratch-tabs .scratch-file-actions .btn-small {
     min-height: 44px;

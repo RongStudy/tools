@@ -107,7 +107,11 @@
   font: 400 18px/1 var(--font-text);
   cursor: pointer;
 }
-.tool-layout .document-tab-close:hover {
+.tool-layout .document-tab-close:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.tool-layout .document-tab-close:hover:not(:disabled) {
   background: var(--color-surface-raised);
   color: var(--color-text);
 }

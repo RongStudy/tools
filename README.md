@@ -110,7 +110,7 @@ Open **Folder Workspace** from Home, select **Folders** in the toolbar, or use t
 
 ### Individual files
 
-Scratch Pad, Code Diff, and Mermaid / Markdown can load local text files. Scratch Pad and Mermaid / Markdown open loaded files in new tabs. Browsers that grant file write access show an option to save to the original file.
+Scratch Pad, Code Diff, and Mermaid / Markdown can load local text files. Scratch Pad and Mermaid / Markdown open loaded files in new tabs. The per-file import limits are 10 MB for Scratch Pad, 5 MB for each side of Code Diff, and 2 MB for Mermaid / Markdown. Browsers that grant file write access show an option to save to the original file.
 
 - Writeback supports UTF-8 text and preserves a UTF-8 byte order mark (BOM).
 - Forge checks for external changes before writing and stops the save if it finds a conflict.
@@ -179,6 +179,13 @@ go test -race ./...
 
 An empty `gofmt -l .` result confirms that the Go files are formatted. For changes affecting the embedded web app or launcher packaging, also run `npm run build:go` from the repository root.
 
+The Folder Workspace browser regression checks scrolling, resizing, focus, and the number of rendered rows with 5,000 files. Run it with Chromium.
+
+```bash
+npx playwright install chromium
+npm run test:browser:folder
+```
+
 ### Maintain dependencies
 
 ESLint uses the flat configuration in `eslint.config.js`. After updating dependencies, run the frontend checks and `npm audit --registry=https://registry.npmjs.org`.
@@ -203,7 +210,7 @@ Web and Chrome share the same pages, components, tool registry, and tests. Vite 
 - The Web build generates an `index.html` for each route in `src/tools/catalog.json`. This supports direct links and page refreshes on GitHub Pages. Serve it under `/tools/` to match the asset base and router prefix.
 - Chrome uses Manifest V3. The build copies the extension files and sets the manifest version from `package.json`.
 - The Go build copies `dist/web` into the embed directory and cross-compiles with `CGO_ENABLED=0`. The repository tracks the embed directory placeholder. Generated snapshots and build output are Git-ignored.
-- The workflow runs frontend checks, Chrome builds, and Go checks on pull requests to `main`. Pushes to `main` also deploy to GitHub Pages and publish Chrome and Go build artifacts. [Deployment workflow](.github/workflows/deploy.yml)
+- The workflow runs frontend checks, Chrome builds, and Go checks on pull requests to `main`. It also builds the Linux standalone executable and checks that it serves the embedded Web entry page. Pushes to `main` also deploy to GitHub Pages and publish Chrome and Go build artifacts. [Deployment workflow](.github/workflows/deploy.yml)
 
 ## Project layout
 

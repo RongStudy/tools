@@ -76,6 +76,17 @@ export function importDirectory(files: Iterable<File>): DirectoryWorkspace | und
   if (name) return { name, list: async () => sortEntries([...index.get('')!.values()]) }
 }
 
+export async function findWorkspaceFile(workspace: DirectoryWorkspace, path: string) {
+  let directory: Pick<DirectoryWorkspace, 'list'> = workspace
+  for (const name of path.split('/')) {
+    const entry = (await directory.list()).find((child) => child.name === name)
+    if (!entry) return
+    if (entry.path === path) return entry.kind === 'file' ? entry : undefined
+    if (entry.kind === 'file') return
+    directory = entry
+  }
+}
+
 export function checkWorkspaceFileSize(name: string, size: number) {
   if (size > maxWorkspaceFileSize) {
     throw new LocalFileError('size', t('文件 {name}（{size}）超过 10 MB 编辑上限', { name, size: formatByteSize(size) }))

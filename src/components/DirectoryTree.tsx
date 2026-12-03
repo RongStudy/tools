@@ -48,37 +48,59 @@ export default function DirectoryTree({ workspace, activePath, onOpen, onReadErr
   const root = useRef<HTMLDivElement>(null)
   const [focusedPath, setFocusedPath] = useState('')
   const focusRequest = useRef<string>()
+  const refreshFocus = useRef<string>()
   const [viewport, setViewport] = useState({ top: 0, height: 600, rowHeight: 30 })
   const errorHandler = useRef(onReadError)
   errorHandler.current = onReadError
+
+  const rememberTreeFocus = useCallback(() => {
+    const focused = document.activeElement
+    if (focused instanceof HTMLButtonElement && root.current?.contains(focused)) {
+      refreshFocus.current = focused.dataset.path
+    }
+  }, [])
 
   const load = useCallback(async function load(path: string, list: DirectoryWorkspace['list'], rescan = false) {
     const request = Symbol()
     const current = requests.current
     current.set(path, request)
-    setListings((previous) => new Map(previous).set(path, {}))
+    if (!rescan) setListings((previous) => new Map(previous).set(path, {}))
     try {
       const entries = await list()
       if (current.get(path) !== request) return
-      if (rescan && !path) {
-        setListings(new Map([[path, { entries }]]))
+      if (rescan) {
+        rememberTreeFocus()
+        const directories = entries.filter((child): child is Extract<DirectoryEntry, { kind: 'directory' }> =>
+          child.kind === 'directory' && expandedRef.current.has(child.path))
+        const retained = new Set(directories.map((child) => child.path))
+        const prefix = path ? path + '/' : ''
+        const shouldDrop = (key: string) => key.startsWith(prefix) && key !== path
+          && !retained.has(prefix + key.slice(prefix.length).split('/')[0])
+        for (const key of current.keys()) {
+          if (shouldDrop(key)) current.delete(key)
+        }
+        setListings((previous) => {
+          const next = new Map(previous)
+          for (const key of next.keys()) {
+            if (shouldDrop(key)) next.delete(key)
+          }
+          next.set(path, { entries })
+          return next
+        })
+        for (const directory of directories) void load(directory.path, directory.list, true)
       } else {
         setListings((previous) => new Map(previous).set(path, { entries }))
       }
-      if (rescan) {
-        for (const child of entries) {
-          if (child.kind === 'directory' && expandedRef.current.has(child.path)) void load(child.path, child.list, true)
-        }
-      }
     } catch (error) {
       if (current.get(path) === request) {
+        rememberTreeFocus()
         setListings((previous) => new Map(previous).set(path, { error }))
         errorHandler.current(error)
       }
     } finally {
       if (current.get(path) === request) current.delete(path)
     }
-  }, [])
+  }, [rememberTreeFocus])
 
   useEffect(() => {
     const current = requests.current
@@ -159,7 +181,7 @@ export default function DirectoryTree({ workspace, activePath, onOpen, onReadErr
     setExpanded(next)
   }
 
-  function focus(index: number | undefined) {
+  const focus = useCallback((index: number | undefined) => {
     const row = index === undefined ? undefined : rows[index]
     const element = scroll.current
     if (!row || !element) return
@@ -170,7 +192,22 @@ export default function DirectoryTree({ workspace, activePath, onOpen, onReadErr
     focusRequest.current = row.entry.path
     setFocusedPath(row.entry.path)
     setViewport((previous) => ({ ...previous, top: element.scrollTop }))
-  }
+  }, [rows, rowHeight, height])
+
+  useLayoutEffect(() => {
+    const lost = refreshFocus.current
+    refreshFocus.current = undefined
+    if (!lost || document.activeElement !== document.body || hidden) return
+    if (!rows.length) {
+      scroll.current?.focus({ preventScroll: true })
+      return
+    }
+    let nearest = lost
+    while (nearest && !byPath.has(nearest)) {
+      nearest = nearest.slice(0, Math.max(0, nearest.lastIndexOf('/')))
+    }
+    focus(byPath.get(nearest) ?? tabIndex)
+  }, [byPath, focus, hidden, rows.length, tabIndex])
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const { entry, parent } = rows[index]
@@ -203,7 +240,7 @@ export default function DirectoryTree({ workspace, activePath, onOpen, onReadErr
   )
 
   return (
-    <div ref={scroll} className="folder-tree-scroll" hidden={hidden} onScroll={(event) => {
+    <div ref={scroll} className="folder-tree-scroll" tabIndex={-1} hidden={hidden} onScroll={(event) => {
       const top = event.currentTarget.scrollTop
       setViewport((previous) => previous.top === top ? previous : { ...previous, top })
     }}>
