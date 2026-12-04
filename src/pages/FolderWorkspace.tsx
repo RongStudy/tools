@@ -1,4 +1,6 @@
 import Editor from '@monaco-editor/react'
+import EditorLoading from '../components/EditorLoading'
+import type { EditorLoadState } from '../monaco/types'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { useMatch } from 'react-router-dom'
 import DirectoryTree from '../components/DirectoryTree'
@@ -144,7 +146,7 @@ function MarkdownPreview({ path, content, navigation, onNavigate }: MarkdownPrev
   </div>
 }
 
-export default function FolderWorkspace() {
+export default function FolderWorkspace({ editorLoad }: { editorLoad?: EditorLoadState }) {
   const isRouteActive = Boolean(useMatch('/folder-workspace'))
   useLocale()
   const [session, setSession] = useState<Session>()
@@ -206,7 +208,7 @@ export default function FolderWorkspace() {
     <>
       <input ref={(input) => { picker.current = input; input?.setAttribute('webkitdirectory', '') }}
         aria-label={t('选择本地文件夹')} type="file" hidden onChange={onImport} />
-      {session ? <WorkspaceEditor key={session.id} session={session} candidate={candidate} isRouteActive={isRouteActive}
+      {session ? <WorkspaceEditor key={session.id} session={session} candidate={candidate} isRouteActive={isRouteActive} editorLoad={editorLoad}
         choosing={choosing} openFolder={openFolder} onCancelSwitch={() => setCandidate(undefined)} changeSession={changeSession} />
         : <ToolLayout title={t('文件夹工作区')} className="folder-workspace">
           <div className="editor-panel folder-workspace-panel">
@@ -224,6 +226,7 @@ export default function FolderWorkspace() {
 type EditorProps = {
   session: Session
   isRouteActive: boolean
+  editorLoad?: EditorLoadState
   candidate?: DirectoryWorkspace
   choosing: boolean
   openFolder: () => void
@@ -231,7 +234,7 @@ type EditorProps = {
   changeSession: (workspace?: DirectoryWorkspace) => void
 }
 
-function WorkspaceEditor({ session, isRouteActive, candidate, choosing, openFolder, onCancelSwitch, changeSession }: EditorProps) {
+function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosing, openFolder, onCancelSwitch, changeSession }: EditorProps) {
   const { workspace, id } = session
   const [tabs, setTabs] = useState<FileTab[]>([])
   const tabsRef = useRef(tabs)
@@ -254,6 +257,11 @@ function WorkspaceEditor({ session, isRouteActive, candidate, choosing, openFold
   const { monacoTheme } = useAppTheme()
   const { showToast } = useToast()
   const active = tabs.find((tab) => tab.entry.path === path)
+  const hasActiveFile = Boolean(active)
+  const startEditor = editorLoad?.status === 'idle' ? editorLoad.start : undefined
+  useEffect(() => {
+    if (hasActiveFile) startEditor?.()
+  }, [hasActiveFile, startEditor])
   const dirtyTabs = tabs.filter(dirty)
   const pending = candidate ? { kind: 'workspace' as const, replacement: candidate } : confirmation
   const pathFor = (tab: FileTab) => modelPath('folder-workspace', String(id), String(tab.modelId), ...tab.entry.path.split('/'))
@@ -605,12 +613,12 @@ function WorkspaceEditor({ session, isRouteActive, candidate, choosing, openFold
               aria-labelledby={active ? tabId(path) : undefined} aria-label={active ? undefined : t('文件编辑区')}>
               {active ? <>
                 <div className="folder-workspace-source" hidden={showPreview}>
-                  <Editor height="100%" path={pathFor(active)} keepCurrentModel onMount={(_editor, monaco) => registerMonaco(monaco)}
+                  {editorLoad && editorLoad.status !== 'ready' ? <EditorLoading {...editorLoad} /> : <Editor height="100%" path={pathFor(active)} keepCurrentModel onMount={(_editor, monaco) => registerMonaco(monaco)}
                     language={language}
                     value={active.content} onChange={(content) => updateTab(path, (tab) => ({ ...tab, content: content ?? '' }))}
                     theme={monacoTheme} loading={<div className="monaco-loading">{t('编辑器加载中')}</div>}
                     options={{ ...languageEditorOptions, minimap: { enabled: false }, fontSize: 14, wordWrap: 'on', automaticLayout: true,
-                      scrollBeyondLastLine: false, ariaLabel: path }} />
+                      scrollBeyondLastLine: false, ariaLabel: path }} />}
                 </div>
                 {showPreview && <MarkdownPreview key={pathFor(active)} path={path} content={active.content}
                   navigation={previewNavigation?.path === path ? previewNavigation : undefined}

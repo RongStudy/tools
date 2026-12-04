@@ -1,5 +1,6 @@
 import { t, useLocale } from '../i18n'
 import { describeSizeChange, getTextMetrics } from '../utils/textMetrics'
+import EditorLoading from '../components/EditorLoading'
 import EditorStatusBar from '../components/EditorStatusBar'
 import DocumentTab from '../components/DocumentTab'
 import { useMemo, useState, useRef, useEffect, useCallback } from 'react'
@@ -16,6 +17,7 @@ import JsonSchemaDialog from '../components/JsonSchemaDialog'
 import { modelPath, useMonacoModels } from '../hooks/useMonacoModels'
 import { languageEditorOptions } from '../monaco/languageCapabilities'
 import { configureJsonSchemas } from '../monaco/jsonSchema'
+import type { EditorLoadState } from '../monaco/types'
 import type { editor as MonacoEditorNamespace } from 'monaco-editor'
 import { useToast } from '../components/toastContext'
 import { useAppTheme } from '../themeContext'
@@ -81,7 +83,7 @@ const normalizeJsonFormatterDraft = (savedDraft: unknown): JsonFormatterDraft =>
   return DEFAULT_JSON_FORMATTER_DRAFT
 }
 
-const JsonFormatter = () => {
+const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   useLocale()
   const { monacoTheme } = useAppTheme()
   const [{ draft: initialDraft, serialized: initialSnapshot }] = useState(() => readInitialDraft(JSON_FORMATTER_DRAFT_KEY, normalizeJsonFormatterDraft))
@@ -102,6 +104,7 @@ const JsonFormatter = () => {
   const isOutputFullscreen = fullscreenMode === 'output'
   const isDualFullscreen = fullscreenMode === 'both'
   const isFullscreen = fullscreenMode !== 'none'
+  const editorFeedback = editorLoad && editorLoad.status !== 'ready' ? <EditorLoading {...editorLoad} /> : null
   const activeDocument = documents.find((document) => document.id === activeDocumentId) ?? documents[0]
   const { input, output, error, splitRatio } = activeDocument
   const editorGridStyle = getSplitPaneGridStyle(splitRatio)
@@ -336,7 +339,7 @@ const JsonFormatter = () => {
               </div>
             </div>
             <div className="json-editor-body">
-              <Editor
+              {editorFeedback ?? <Editor
                 height="100%"
                 defaultLanguage="json"
                 path={inputPath}
@@ -361,7 +364,7 @@ const JsonFormatter = () => {
                   registerMonaco(monaco)
                   setMonacoMounted(true)
                 }}
-              />
+              />}
             </div>
             <EditorStatusBar text={input} label={t("JSON 输入")} error={error || firstDiagnostic?.message}>
               {firstDiagnostic && <button type="button" className="btn-small" onClick={() => {
@@ -409,7 +412,7 @@ const JsonFormatter = () => {
             </div>
           </div>
           <div className="json-editor-body">
-            <Editor
+            {editorFeedback ? (isOutputFullscreen && editorFeedback) : <Editor
               height="100%"
               defaultLanguage="json"
               path={modelPath('json', activeDocument.id, 'output.json')}
@@ -436,7 +439,7 @@ const JsonFormatter = () => {
                 outputEditorRef.current = editor
                 registerMonaco(monaco)
               }}
-            />
+            />}
           </div>
           <EditorStatusBar text={output} label={t("JSON 输出")}>{sizeChange}</EditorStatusBar>
         </div>

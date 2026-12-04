@@ -30,7 +30,6 @@ vi.mock('@monaco-editor/react', () => ({
       wordWrapOverride1?: string
       wordWrapOverride2?: string
       enableSplitViewResizing?: boolean
-      splitViewDefaultRatio?: number
       hideUnchangedRegions?: { enabled: boolean }
       experimental?: { showMoves: boolean }
     }
@@ -45,7 +44,6 @@ vi.mock('@monaco-editor/react', () => ({
       data-word-wrap-override-1={String(options?.wordWrapOverride1)}
       data-word-wrap-override-2={String(options?.wordWrapOverride2)}
       data-enable-split-view-resizing={String(options?.enableSplitViewResizing)}
-      data-split-view-default-ratio={String(options?.splitViewDefaultRatio)}
       data-hide-unchanged={String(options?.hideUnchangedRegions?.enabled)}
       data-show-moves={String(options?.experimental?.showMoves)}
       data-original-model-path={originalModelPath}
@@ -163,7 +161,6 @@ describe('CodeDiff', () => {
 
     const diffEditor = screen.getByTestId('diff-editor')
     expect(diffEditor).toHaveAttribute('data-enable-split-view-resizing', 'true')
-    expect(diffEditor).toHaveAttribute('data-split-view-default-ratio', '0.5')
   })
 
   it('应使用稳定模型路径并保留当前模型，避免 DiffEditor 重建时提前释放 TextModel', () => {

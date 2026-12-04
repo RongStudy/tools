@@ -6,7 +6,7 @@
 export type MonacoLanguages = 'json' | 'mermaid' | 'code'
 export type MonacoSetup = (languages: MonacoLanguages) => Promise<void>
 
-export type EditorLoadState = {
+export type EditorLoadState = { status: 'idle'; start?: () => void } | {
   status: 'loading' | 'ready' | 'error'
   retry: () => void
 }

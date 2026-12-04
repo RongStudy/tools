@@ -178,6 +178,7 @@ const CodeDiff = () => {
   const [languageBindings, setLanguageBindings] = useState<{ original: EditorLanguageBinding; modified: EditorLanguageBinding }>()
   const editorKey = viewMode === 'split' || originalCode || modifiedCode ? `${activeDocument.id}-${viewMode}` : null
   const {
+    splitViewDefaultRatio,
     handleEditorMount,
     navigateToNextDiff,
     navigateToPreviousDiff,
@@ -421,6 +422,9 @@ const CodeDiff = () => {
         onOriginalChange: handleOriginalChange,
         onModifiedChange: handleModifiedChange,
       })
+      const host = editor.getContainerDomNode()
+      // Allow the measured split to reach the browser's layout before revealing the panes.
+      requestAnimationFrame(() => requestAnimationFrame(() => host.classList.add('diff-editor-measured')))
     }
   }, [handleEditorMount, handleOriginalChange, handleModifiedChange, registerMonaco])
 
@@ -437,6 +441,7 @@ const CodeDiff = () => {
     renderIndicators: true,
     ignoreTrimWhitespace: ignoreWhitespace,
     renderOverviewRuler: true,
+    splitViewDefaultRatio,
     diffWordWrap: 'on' as const,
     wordWrapOverride1: 'on' as const,
     wordWrapOverride2: 'on' as const,
@@ -637,6 +642,7 @@ const CodeDiff = () => {
             <div className="diff-editor-body">
               <DiffEditor
                 key={editorKey}
+                className="diff-editor-host"
                 height="100%"
                 originalLanguage={originalLanguage}
                 modifiedLanguage={modifiedLanguage}
@@ -652,7 +658,6 @@ const CodeDiff = () => {
                   ...commonEditorOptions,
                   renderSideBySide: true,
                   enableSplitViewResizing: true,
-                  splitViewDefaultRatio: 0.5,
                 }}
                 onMount={createEditorMountHandler()}
               />
@@ -673,6 +678,7 @@ const CodeDiff = () => {
               {editorKey ? (
                 <DiffEditor
                   key={editorKey}
+                  className="diff-editor-host"
                   height="100%"
                   originalLanguage={originalLanguage}
                   modifiedLanguage={modifiedLanguage}

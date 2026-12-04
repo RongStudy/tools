@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react'
 import { t, useLocale } from '../i18n'
 import { ToastContext, type ToastType } from './toastContext'
-import './Toast.css'
 
 /** Toast 项 */
 interface ToastItem {

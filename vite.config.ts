@@ -1,44 +1,167 @@
 /// <reference types="vitest/config" />
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import purgecss from '@fullhuman/postcss-purgecss'
 import react from '@vitejs/plugin-react'
-import { defineConfig, type Plugin } from 'vite'
+import type { OutputBundle, OutputChunk } from 'rollup'
+import { defineConfig, normalizePath, transformWithEsbuild, type Plugin } from 'vite'
 
 type BuildTarget = 'web' | 'chrome'
 
 const chromeDir = fileURLToPath(new URL('./chrome/', import.meta.url))
 const packageJsonPath = fileURLToPath(new URL('./package.json', import.meta.url))
 const toolCatalogPath = fileURLToPath(new URL('./src/tools/catalog.json', import.meta.url))
+const workbenchPath = normalizePath(fileURLToPath(new URL('./src/Workbench.tsx', import.meta.url)))
+const jsonPagePath = normalizePath(fileURLToPath(new URL('./src/pages/JsonFormatter.tsx', import.meta.url)))
+const deviceUtilsPath = fileURLToPath(new URL('./src/utils/device.ts', import.meta.url))
+const srcDir = normalizePath(fileURLToPath(new URL('./src/', import.meta.url)))
+const indexPath = normalizePath(fileURLToPath(new URL('./index.html', import.meta.url)))
+const mainPath = `${srcDir}main.tsx`
+const webBase = '/tools/'
+const routePreloadMarker = '<!-- tool route preloads -->'
+const criticalStylesLink = '<link rel="stylesheet" href="/src/styles/critical.css" />'
+const criticalStylesPath = `${srcDir}styles/critical.css`
 
 /** Chrome target 需要复制到产物根目录的扩展专属文件 */
 const chromeExtensionFiles = ['manifest.json', 'background.js', 'icon.png'] as const
 
 const resolveTarget = (mode: string): BuildTarget => (mode === 'chrome' ? 'chrome' : 'web')
 
+const collectStaticAssets = (bundle: OutputBundle, chunk: OutputChunk, scripts: Set<string>, styles: Set<string>) => {
+  if (scripts.has(chunk.fileName)) return
+  scripts.add(chunk.fileName)
+  chunk.viteMetadata?.importedCss.forEach((file) => styles.add(file))
+  for (const file of chunk.imports) {
+    const dependency = bundle[file]
+    if (dependency?.type === 'chunk') collectStaticAssets(bundle, dependency, scripts, styles)
+  }
+}
+
+const preloadMarkup = (scripts: Set<string>, styles: Set<string>) => [
+  ...Array.from(styles, (file) => `<link rel="preload" as="style" crossorigin href="${webBase}${file}">`),
+  ...Array.from(scripts, (file) => `<link rel="modulepreload" crossorigin href="${webBase}${file}">`),
+]
+
+const preloadTemplate = (id: string, links: string[]) => [
+  `<template id="${id}">`,
+  ...links.map((link) => `  ${link}`),
+  '</template>',
+]
+
 /** GitHub Pages 没有 history fallback，为每个工具路径输出可直接访问的入口。 */
 const webRouteEntries = (): Plugin => ({
   name: 'web-route-entries',
   apply: 'build',
+  transformIndexHtml: {
+    order: 'pre',
+    handler(html) {
+      if (!html.includes(criticalStylesLink)) throw new Error('Web build requires the critical stylesheet in index.html')
+      return html.replace(criticalStylesLink, '<style>@import "/src/styles/critical.css";</style>')
+    },
+  },
   generateBundle: {
     order: 'post',
-    handler(_options, bundle) {
+    async handler(_options, bundle) {
       const index = bundle['index.html']
       if (!index || index.type !== 'asset') {
         this.error('Web route entries require a built index.html')
       }
 
+      const chunks = Object.values(bundle).filter((output) => output.type === 'chunk')
+      // Vite can omit the HTML facade when it only imports the app entry.
+      const entry = chunks.find((chunk) => chunk.moduleIds.includes(mainPath))
+      const workbench = chunks.find((chunk) => chunk.moduleIds.includes(workbenchPath))
+      const jsonPage = chunks.find((chunk) => chunk.moduleIds.includes(jsonPagePath))
+      if (!entry) this.error('Route preloads require the app entry chunk')
+      if (!workbench) this.error('Route preloads require the workbench chunk')
+      if (!jsonPage) this.error('Route preloads require the JSON page chunk')
+
+      const knownScripts = new Set<string>()
+      const knownStyles = new Set<string>()
+      collectStaticAssets(bundle, entry, knownScripts, knownStyles)
+      const newPreloads = (chunk: OutputChunk) => {
+        const scripts = new Set<string>()
+        const styles = new Set<string>()
+        collectStaticAssets(bundle, chunk, scripts, styles)
+        knownScripts.forEach((file) => scripts.delete(file))
+        knownStyles.forEach((file) => styles.delete(file))
+        scripts.forEach((file) => knownScripts.add(file))
+        styles.forEach((file) => knownStyles.add(file))
+        return preloadMarkup(scripts, styles)
+      }
+      // Leave on-demand dependencies such as the editor engine out of the HTML.
+      const workbenchHints = preloadTemplate('workbench-route-preloads', newPreloads(workbench))
+      const jsonHints = preloadTemplate('json-route-preloads', newPreloads(jsonPage))
+      const indexHtml = index.source.toString()
+      const criticalStyle = indexHtml.match(/<style>([\s\S]*?)<\/style>/)
+      if (!criticalStyle) this.error('Web build requires inline critical CSS')
+      const { code: criticalCss } = await transformWithEsbuild(criticalStyle[1], criticalStylesPath, {
+        loader: 'css',
+        minify: true,
+      })
+      const html = indexHtml.replace(criticalStyle[0], () => `<style>${criticalCss.trim()}</style>`).replace(/<link rel="stylesheet"[^>]*>/g, (link) => (
+        link.replace('rel="stylesheet"', `rel="preload" as="style" onload="this.onload=null;this.rel='stylesheet'"`)
+        + `\n    <noscript>${link}</noscript>`
+      ))
+      if (!html.includes(routePreloadMarker)) this.error('Web route preloads require a marker in index.html')
+
+      // Run the same device check as App before the browser needs to fetch the app entry.
+      // The hint links stay inert inside the template until the check succeeds.
+      const { code } = await transformWithEsbuild(`${readFileSync(deviceUtilsPath, 'utf8')}
+        if (canUseWorkbench(getDeviceKind(), window.innerWidth)) {
+          for (const id of ['workbench-route-preloads', 'json-route-preloads']) {
+            const hints = document.getElementById(id)
+            if (hints) document.head.append(hints.content)
+          }
+        }
+      `, deviceUtilsPath, { format: 'iife', minify: true, target: 'es2020' })
+      const routeHtml = (additionalHints: string[] = []) => html.replace(routePreloadMarker, () => [
+        ...workbenchHints,
+        ...additionalHints,
+        `<script>${code.trim()}</script>`,
+      ].join('\n    '))
+      index.source = routeHtml()
+
       const catalog = JSON.parse(readFileSync(toolCatalogPath, 'utf8')) as Record<string, { path: string }>
-      for (const { path } of Object.values(catalog)) {
+      for (const [id, { path }] of Object.entries(catalog)) {
         if (path === '/') continue
         this.emitFile({
           type: 'asset',
           fileName: `${path.slice(1)}/index.html`,
-          source: index.source,
+          source: id === 'json' ? routeHtml(jsonHints) : index.source,
         })
       }
     },
   },
 })
+
+const purgeAppCss = () => {
+  const plugin = purgecss({
+    content: [indexPath, `${srcDir}**/*.{ts,tsx,json}`],
+    skippedContentGlobs: ['**/*.test.*', '**/__tests__/**', '**/src/test/**'],
+    defaultExtractor: (content) => content.match(/[\w-]+/g) ?? [],
+    dependencies: false,
+    dynamicAttributes: ['data-theme'],
+    safelist: [
+      /^home-tool-/, /^layout-/, /^toast-(success|error|info)$/, /^tool-icon-(settings|qr)$/,
+      /^(code-diff|folder-workspace|json-document|mermaid-document|scratch)-tab(-button|-close)?$/,
+      // Selectors targeting DOM injected by Monaco.
+      'context-view', 'monaco-component', 'workbench-hover-container', 'workbench-hover', 'compact',
+    ],
+  })
+  if (!('postcssPlugin' in plugin) || !plugin.OnceExit) throw new Error('Expected a PurgeCSS PostCSS plugin')
+  const onceExit = plugin.OnceExit
+  return {
+    ...plugin,
+    OnceExit(root, helpers) {
+      const file = normalizePath(root.source?.input.file ?? '').split('?')[0]
+      // Markdown HTML and vendor styles contain selectors supplied by third-party renderers.
+      if (file === indexPath || (
+        file.startsWith(srcDir) && file !== `${srcDir}styles/markdownPreview.css`
+      )) return onceExit(root, helpers)
+    },
+  }
+}
 
 /**
  * 把 chrome/ 下的扩展专属文件写进 Chrome 产物根目录。
@@ -62,15 +185,16 @@ const chromeExtensionAssets = (): Plugin => ({
   },
 })
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const target = resolveTarget(mode)
   const isChrome = target === 'chrome'
 
   return {
     // Web 版部署在 GitHub Pages 的 /tools/ 子路径下；
     // 扩展页由 chrome-extension:// 加载，必须使用相对资源路径。
-    base: isChrome ? './' : '/tools/',
+    base: isChrome ? './' : webBase,
     plugins: [react(), ...(isChrome ? [chromeExtensionAssets()] : [webRouteEntries()])],
+    css: command === 'build' ? { postcss: { plugins: [purgeAppCss()] } } : undefined,
     resolve: {
       // 平台差异集中在 alias 选定的适配模块里，业务代码不感知运行环境。
       alias: {
@@ -81,6 +205,16 @@ export default defineConfig(({ mode }) => {
     build: {
       // 两个 target 使用独立输出目录，避免产物互相覆盖或残留。
       outDir: isChrome ? 'dist/chrome' : 'dist/web',
+      sourcemap: false,
+      cssCodeSplit: true,
+      rollupOptions: {
+        output: {
+          onlyExplicitManualChunks: true,
+          manualChunks(id) {
+            if (id.includes('/node_modules/lottie-web/')) return 'lottie-player'
+          },
+        },
+      },
     },
     server: {
       port: 3000,

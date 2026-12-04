@@ -1,5 +1,6 @@
 import { t, useLocale } from '../i18n'
 import EditorStatusBar from '../components/EditorStatusBar'
+import EditorLoading from '../components/EditorLoading'
 import { useEffect, useRef, useState } from 'react'
 import Editor from '@monaco-editor/react'
 import lottie from 'lottie-web/build/player/lottie_light'
@@ -9,6 +10,7 @@ import ToolLayout from '../components/ToolLayout'
 import ToolOptions from '../components/ToolOptions'
 import { getSplitPaneGridStyle, usePersistentSplitRatio } from '../hooks/useSplitPane'
 import { languageEditorOptions } from '../monaco/languageCapabilities'
+import type { EditorLoadState } from '../monaco/types'
 import { useToast } from '../components/toastContext'
 import { useAppTheme } from '../themeContext'
 import { writeTextToClipboard } from '../utils/clipboard'
@@ -28,7 +30,7 @@ const getError = (error: unknown) => error instanceof Error ? error.message : t(
 type AnimationSource = { data: LottieData; baseUrl: string; autoplay: boolean }
 type PlaybackStatus = 'loading' | 'playing' | 'paused' | 'empty' | 'error'
 
-const LottiePlayer = () => {
+const LottiePlayer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   useLocale()
   const { monacoTheme } = useAppTheme()
   const [json, setJson] = useState(() => JSON.stringify(pulse, null, 2))
@@ -52,6 +54,11 @@ const LottiePlayer = () => {
   const optionsRef = useRef({ loop, speed })
   const { showToast } = useToast()
   optionsRef.current = { loop, speed }
+
+  const startEditor = editorLoad?.status === 'idle' ? editorLoad.start : undefined
+  useEffect(() => {
+    if (status !== 'loading') startEditor?.()
+  }, [startEditor, status])
 
   useEffect(() => {
     if (!animation || !previewRef.current) return
@@ -221,12 +228,12 @@ const LottiePlayer = () => {
             </div>
           </div>
           <div className="lottie-editor">
-            <Editor height="100%" language="json" value={json} onChange={changeJson}
+            {editorLoad && editorLoad.status !== 'ready' ? <EditorLoading {...editorLoad} /> : <Editor height="100%" language="json" value={json} onChange={changeJson}
               loading={<div className="monaco-loading">{t("编辑器加载中")}</div>} theme={monacoTheme}
               path="inmemory://dev-tools/lottie/animation.json"
               options={{ ...languageEditorOptions, minimap: { enabled: false }, fontSize: 14,
                 wordWrap: 'on', automaticLayout: true, fixedOverflowWidgets: true,
-                scrollBeyondLastLine: false, ariaLabel: 'Lottie JSON', padding: { top: 12 } }} />
+                scrollBeyondLastLine: false, ariaLabel: 'Lottie JSON', padding: { top: 12 } }} />}
           </div>
           <EditorStatusBar text={json} label={t("动画 JSON")} error={error}>
             {!error && <span role="status">{loading ? t("正在加载动画 JSON…") : t("点击“播放 JSON”更新预览")}</span>}

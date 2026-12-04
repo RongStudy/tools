@@ -12,3 +12,7 @@ export const getDeviceKind = (client: DeviceNavigator = navigator): DeviceKind =
   if (client.userAgentData?.mobile || /iPhone|iPod|Mobile/i.test(client.userAgent)) return 'phone'
   return 'desktop'
 }
+
+export const canUseWorkbench = (device: DeviceKind, viewportWidth: number) => (
+  device === 'desktop' || (device === 'tablet' && viewportWidth >= TABLET_MIN_WIDTH)
+)

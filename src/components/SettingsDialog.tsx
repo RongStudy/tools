@@ -5,6 +5,7 @@ import { useAppTheme } from '../themeContext'
 import { t, setLocale, useLocale } from '../i18n'
 import type { ToolDefinition } from '../tools/registry'
 import ToolIcon from './ToolIcon'
+import './DialogClose.css'
 import './SaveFileDialog.css'
 import './SettingsDialog.css'
 import '../styles/common.css'
@@ -88,7 +89,7 @@ const SettingsDialog = ({ onClose, tools, onMoveTool, onResetOrder, orderSaveFai
       <form ref={dialogRef} className="save-file-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={save} onKeyDown={handleKeyDown} noValidate>
         <div className="settings-header">
           <h2 id={titleId}>{t("设置")}</h2>
-          <button ref={closeRef} type="button" className="tool-search-close" aria-label={t("关闭设置")} onClick={onClose}>×</button>
+          <button ref={closeRef} type="button" className="dialog-close" aria-label={t("关闭设置")} onClick={onClose}>×</button>
         </div>
         <div className="settings-body">
           <div className="settings-section settings-preferences">

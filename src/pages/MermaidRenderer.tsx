@@ -162,6 +162,11 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     renderContent,
     clearPreview: resetPreview,
   } = useMermaidPreview({ documentId: activeDocument.id, code, mode, theme, locale })
+  const startEditor = editorLoad?.status === 'idle' ? editorLoad.start : undefined
+  const canStartEditor = !code.trim() || !inputFormat || isRendering || Boolean(svg || html || error)
+  useEffect(() => {
+    if (canStartEditor) startEditor?.()
+  }, [canStartEditor, startEditor])
   const [isExporting, setIsExporting] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [splitRatio, setSplitRatio] = usePersistentSplitRatio(MERMAID_SPLIT_RATIO_KEY)

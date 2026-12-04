@@ -1,14 +1,15 @@
 import { t, useLocale } from '../i18n'
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useId, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import type { ToolDefinition } from '../tools/registry'
 import { useDockMagnification } from '../hooks/useDockMagnification'
 import { useToolOrder } from '../hooks/useToolOrder'
 import ToolIcon from './ToolIcon'
-import ToolSearchDialog from './ToolSearchDialog'
-import SettingsDialog from './SettingsDialog'
 import { ThemeProvider } from '../theme'
+
+const ToolSearchDialog = lazy(() => import('./ToolSearchDialog'))
+const SettingsDialog = lazy(() => import('./SettingsDialog'))
 
 type AppShellProps = {
   tools: ToolDefinition[]
@@ -47,6 +48,8 @@ const AppShellContent = ({ tools, children }: AppShellProps) => {
         setIsSearchOpen((open) => !open)
       } else if (event.key === 'Escape') {
         setTooltip(null)
+        setIsSearchOpen(false)
+        setIsSettingsOpen(false)
       }
     }
     const hideTooltip = () => setTooltip(null)
@@ -129,8 +132,10 @@ const AppShellContent = ({ tools, children }: AppShellProps) => {
       </aside>
       <main className="app-main">{children}</main>
       {tooltip && !isSearchOpen && createPortal(<div id={tooltipId} className="dock-tooltip" role="tooltip" style={{ left: tooltip.left, top: tooltip.top }}>{tooltip.label}</div>, document.body)}
-      {isSearchOpen && <ToolSearchDialog tools={tools} onClose={() => setIsSearchOpen(false)} onSelect={selectTool} />}
-      {isSettingsOpen && <SettingsDialog onClose={() => setIsSettingsOpen(false)} tools={movableTools} onMoveTool={moveTool} onResetOrder={resetOrder} orderSaveFailed={saveFailed} />}
+      <Suspense fallback={null}>
+        {isSearchOpen && <ToolSearchDialog tools={tools} onClose={() => setIsSearchOpen(false)} onSelect={selectTool} />}
+        {isSettingsOpen && <SettingsDialog onClose={() => setIsSettingsOpen(false)} tools={movableTools} onMoveTool={moveTool} onResetOrder={resetOrder} orderSaveFailed={saveFailed} />}
+      </Suspense>
       <div className="dock-sr-only" role="status" aria-live="polite">{saveFailed ? t('菜单顺序已调整，但保存失败，刷新后可能恢复默认。') : announcement}</div>
     </div>
   )

@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { ToolDefinition } from '../tools/registry'
 import ToolIcon from './ToolIcon'
+import './DialogClose.css'
+import './ToolSearchDialog.css'
 
 type ToolSearchDialogProps = {
   tools: ToolDefinition[]
@@ -74,7 +76,7 @@ const ToolSearchDialog = ({ tools, onClose, onSelect }: ToolSearchDialogProps) =
       <div ref={dialogRef} className="tool-search-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={handleKeyDown}>
         <div className="tool-search-header">
           <h2 id={titleId}>{t("切换工具")}</h2>
-          <button type="button" className="tool-search-close" aria-label={t("关闭工具搜索")} onClick={onClose}>×</button>
+          <button type="button" className="dialog-close" aria-label={t("关闭工具搜索")} onClick={onClose}>×</button>
         </div>
         <label className="tool-search-field">
           <ToolIcon name="search" />

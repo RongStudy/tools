@@ -148,12 +148,13 @@ describe('useDiffEditor', () => {
     const originalEditor = {
       ...createCodeEditor(),
       getLayoutInfo: vi.fn(() => ({
-        width: 500,
+        width: 460,
         contentWidth: 430,
       })),
     }
     const modifiedEditor = {
       ...createCodeEditor(),
+      getContainerDomNode: () => ({ getBoundingClientRect: () => ({ left: 550 }) }),
       getLayoutInfo: vi.fn(() => ({
         width: 500,
         contentWidth: 450,
@@ -165,7 +166,7 @@ describe('useDiffEditor', () => {
       getModifiedEditor: vi.fn(() => modifiedEditor),
       getLineChanges: vi.fn(() => []),
       getContainerDomNode: vi.fn(() => ({
-        getBoundingClientRect: () => ({ width: 1000 }),
+        getBoundingClientRect: () => ({ left: 50, width: 1014 }),
       })),
       updateOptions,
       layout: vi.fn(),
@@ -181,6 +182,7 @@ describe('useDiffEditor', () => {
     expect(updateOptions).toHaveBeenCalledWith(expect.objectContaining({
       splitViewDefaultRatio: 0.51,
     }))
+    expect(result.current.splitViewDefaultRatio).toBe(0.51)
   })
 
   it('切换编辑器时先释放旧组件和监听器，并只保留打开标签的视图状态', () => {

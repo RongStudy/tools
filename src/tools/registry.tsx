@@ -41,10 +41,19 @@ export type ToolDefinition = {
   isTool?: boolean
   monaco?: 'on-demand' | 'keep-mounted'
   monacoLanguages?: MonacoLanguages
+  editorStartup?: 'parallel' | 'on-request'
+}
+
+const editorStartup: Partial<Record<ToolId, ToolDefinition['editorStartup']>> = {
+  json: 'parallel',
+  folderWorkspace: 'on-request',
+  lottie: 'on-request',
+  mermaid: 'on-request',
 }
 
 export const tools: ToolDefinition[] = toolCatalog.map(({ id, ...tool }) => ({
   ...tool,
   component: components[id],
   monacoLanguages: monacoLanguages[id],
+  editorStartup: editorStartup[id],
 }))

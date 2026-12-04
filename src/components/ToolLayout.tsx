@@ -1,5 +1,7 @@
 import { t, useLocale } from '../i18n'
 import type { ReactNode } from 'react'
+import '../styles/common.css'
+import './ToolLayout.css'
 
 type ToolLayoutProps = {
   title: string

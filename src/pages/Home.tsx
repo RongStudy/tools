@@ -2,7 +2,6 @@ import { t, useLocale } from '../i18n'
 import { Link } from 'react-router-dom'
 import ToolIcon from '../components/ToolIcon'
 import { homeCards } from '../tools/catalog'
-import './Home.css'
 
 const ToolPreview = ({ type }: { type: string }) => {
   useLocale()

@@ -1,6 +1,6 @@
 {
   "name": "dev-tools",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite --mode web",
@@ -13,6 +13,9 @@
     "lint": "eslint src vite.config.ts --report-unused-disable-directives --max-warnings 0",
     "test": "vitest run",
     "test:browser:folder": "npm run build:web && node --test scripts/folder-workspace.browser.mjs",
+    "test:browser:home": "npm run build:web && node --test scripts/home-startup.browser.mjs",
+    "test:browser:json": "npm run build:web && node --test scripts/json-route.browser.mjs",
+    "test:browser:startup": "npm run build:web && node --test scripts/editor-startup.browser.mjs",
     "test:watch": "vitest"
   },
   "dependencies": {
@@ -35,6 +38,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@fullhuman/postcss-purgecss": "^9.1.0",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",

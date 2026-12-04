@@ -24,6 +24,7 @@ export function useDiffEditor(viewStateKey = 'default', editorKey: string | null
     modified: 0,
   })
   const [diffCount, setDiffCount] = useState(0)
+  const [splitViewDefaultRatio, setSplitViewDefaultRatio] = useState(0.5)
 
   const disposeListeners = useCallback(() => {
     const disposables = disposablesRef.current
@@ -92,25 +93,27 @@ export function useDiffEditor(viewStateKey = 'default', editorKey: string | null
     if (!editor || isUnmountingRef.current) return
 
     try {
-      const containerWidth = editor.getContainerDomNode().getBoundingClientRect().width
-      if (containerWidth <= 0) return
-
       const originalLayout = editor.getOriginalEditor().getLayoutInfo()
-      const modifiedLayout = editor.getModifiedEditor().getLayoutInfo()
-      const overviewWidth = Math.max(0, containerWidth - originalLayout.width - modifiedLayout.width)
-      const originalChromeWidth = originalLayout.width - originalLayout.contentWidth
-      const modifiedChromeWidth = modifiedLayout.width - modifiedLayout.contentWidth
-      const desiredOriginalWidth = (containerWidth - overviewWidth + originalChromeWidth - modifiedChromeWidth) / 2
-      const nextRatio = Math.min(0.9, Math.max(0.1, desiredOriginalWidth / containerWidth))
+      const modifiedEditor = editor.getModifiedEditor()
+      const modifiedLayout = modifiedEditor.getLayoutInfo()
+      const containerBounds = editor.getContainerDomNode().getBoundingClientRect()
+      const modifiedBounds = modifiedEditor.getContainerDomNode()?.getBoundingClientRect()
+      if (!modifiedBounds || originalLayout.contentWidth <= 0 || modifiedLayout.contentWidth <= 0) return
 
+      // The sash includes the space between the panes. Its ratio excludes the overview ruler.
+      const sashLeft = modifiedBounds.left - containerBounds.left
+      const splitWidth = sashLeft + modifiedLayout.width
+      const adjustment = (modifiedLayout.contentWidth - originalLayout.contentWidth) / 2
+      if (sashLeft <= 0 || splitWidth <= 0 || Math.abs(adjustment) < 2) return
+      const nextRatio = Math.min(0.9, Math.max(0.1, (sashLeft + adjustment) / splitWidth))
       if (!Number.isFinite(nextRatio)) return
       editor.updateOptions({ splitViewDefaultRatio: nextRatio })
-      forceEditable(editor)
-      editor.layout()
+      // Monaco resets the default to 0.5 when a later options update omits it.
+      setSplitViewDefaultRatio(nextRatio)
     } catch {
       // 布局信息在 Monaco 初始化早期可能暂不可用，忽略即可。
     }
-  }, [forceEditable])
+  }, [])
 
   /** 更新编辑器内容变化回调，避免 DiffEditor 不重建时闭包过期 */
   const setEditorCallbacks = useCallback((callbacks: {
@@ -383,6 +386,7 @@ export function useDiffEditor(viewStateKey = 'default', editorKey: string | null
 
   return {
     diffEditorRef,
+    splitViewDefaultRatio,
     handleEditorMount,
     navigateToNextDiff,
     navigateToPreviousDiff,

@@ -47,6 +47,7 @@ export const useMermaidPreview = ({ documentId, code, mode, theme, locale }: Pre
   const [completedInline, setCompletedInline] = useState<symbol>()
   const activeRender = useRef<AbortController>()
   const scheduledRender = useRef<number>()
+  const hasRendered = useRef(false)
   const markdownPreviewRef = useRef<HTMLDivElement>(null)
 
   const cancelRender = useCallback(() => {
@@ -63,6 +64,7 @@ export const useMermaidPreview = ({ documentId, code, mode, theme, locale }: Pre
 
   const renderContent = useCallback(async (source = request.code) => {
     cancelRender()
+    hasRendered.current = true
     const format = source !== request.code && request.mode === 'auto' ? detectFormat(source) : inputFormat
     if (!source.trim() || !format) {
       setState(EMPTY_STATE)
@@ -109,7 +111,7 @@ export const useMermaidPreview = ({ documentId, code, mode, theme, locale }: Pre
   }, [cancelRender, inputFormat, request])
 
   useLayoutEffect(() => {
-    scheduledRender.current = window.setTimeout(() => void renderContent(), RENDER_DELAY_MS)
+    scheduledRender.current = window.setTimeout(() => void renderContent(), hasRendered.current ? RENDER_DELAY_MS : 0)
     return cancelRender
   }, [cancelRender, renderContent])
 

@@ -1,0 +1,24 @@
+.dialog-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface-muted);
+  color: var(--color-muted);
+  font: 22px/1 var(--font-text);
+  cursor: pointer;
+}
+
+.dialog-close:hover { color: var(--color-text); }
+
+.dialog-close:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .dialog-close { width: 44px; height: 44px; }
+}

@@ -20,22 +20,7 @@ describe('interface language', () => {
   const storageMethodOwner = (method: 'getItem' | 'setItem') =>
     Object.hasOwn(localStorage, method) ? localStorage : Storage.prototype
 
-  it('defaults to English with empty, invalid or unavailable storage and restores Chinese', async () => {
-    localStorage.removeItem(LOCALE_STORAGE_KEY)
-    vi.resetModules()
-    expect((await import('./i18n')).getLocale()).toBe('en')
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'invalid')
-    vi.resetModules()
-    expect((await import('./i18n')).getLocale()).toBe('en')
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh')
-    vi.resetModules()
-    expect((await import('./i18n')).getLocale()).toBe('zh')
-    vi.spyOn(storageMethodOwner('getItem'), 'getItem').mockImplementation(() => { throw new Error('storage blocked') })
-    vi.resetModules()
-    expect((await import('./i18n')).getLocale()).toBe('en')
-  })
-
-  it('switches titles, navigation and dialogs immediately, persists selection and preserves drafts', () => {
+  it('switches titles, navigation and dialogs immediately, persists selection and preserves drafts', async () => {
     setLocale('en')
     render(<MemoryRouter><AppShell tools={tools}><Workspace /></AppShell></MemoryRouter>)
     expect(screen.getByRole('heading', { name: 'JSON Format' })).toBeInTheDocument()
@@ -45,7 +30,7 @@ describe('interface language', () => {
     expect(screen.getByRole('link', { name: 'Codec' })).toBeInTheDocument()
     fireEvent.change(screen.getByRole('textbox', { name: 'draft' }), { target: { value: '订单编号 ABC-123' } })
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    fireEvent.click(screen.getByRole('radio', { name: '中文' }))
+    fireEvent.click(await screen.findByRole('radio', { name: '中文' }))
     expect(screen.getByRole('heading', { name: 'JSON格式化' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '便签' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '文件夹' })).toHaveAttribute('href', '/folder-workspace')
@@ -62,11 +47,11 @@ describe('interface language', () => {
     expect(screen.getByRole('textbox', { name: 'draft' })).toHaveValue('订单编号 ABC-123')
   })
 
-  it('finds tools by English and Chinese names in English mode', () => {
+  it('finds tools by English and Chinese names in English mode', async () => {
     setLocale('en')
     render(<MemoryRouter><AppShell tools={tools}><Workspace /></AppShell></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: 'Search tools' }))
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Code Diff' } })
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'Code Diff' } })
     expect(screen.getByRole('button', { name: 'Diff' })).toBeInTheDocument()
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '代码对比' } })
     expect(screen.getByRole('button', { name: 'Diff' })).toBeInTheDocument()
@@ -86,5 +71,20 @@ describe('interface language', () => {
     expect(t('a user-supplied value')).toBe('a user-supplied value')
     setLocale('zh')
     expect(t('关闭 {value0}', { value0: '订单' })).toBe('关闭 订单')
+  })
+
+  it('defaults to English with empty, invalid or unavailable storage and restores Chinese', async () => {
+    localStorage.removeItem(LOCALE_STORAGE_KEY)
+    vi.resetModules()
+    expect((await import('./i18n')).getLocale()).toBe('en')
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'invalid')
+    vi.resetModules()
+    expect((await import('./i18n')).getLocale()).toBe('en')
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh')
+    vi.resetModules()
+    expect((await import('./i18n')).getLocale()).toBe('zh')
+    vi.spyOn(storageMethodOwner('getItem'), 'getItem').mockImplementation(() => { throw new Error('storage blocked') })
+    vi.resetModules()
+    expect((await import('./i18n')).getLocale()).toBe('en')
   })
 })
