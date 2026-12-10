@@ -1,7 +1,7 @@
 import { t, useLocale } from '../i18n'
 import { lazy, Suspense, useEffect, useId, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router'
 import type { ToolDefinition } from '../tools/registry'
 import { useDockMagnification } from '../hooks/useDockMagnification'
 import { useToolOrder } from '../hooks/useToolOrder'

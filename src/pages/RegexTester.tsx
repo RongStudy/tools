@@ -214,8 +214,8 @@ const RegexTester = () => {
   const [result, setResult] = useState<RegexTaskResult | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const invalidPattern = error instanceof SyntaxError
-  const activeExecution = useRef<AbortController>()
-  const scheduledExecution = useRef<number>()
+  const activeExecution = useRef<AbortController>(undefined)
+  const scheduledExecution = useRef<number>(undefined)
   const { showToast } = useToast()
 
   const cancelExecution = useCallback(() => {

@@ -291,27 +291,27 @@ describe('JsonFormatter', () => {
   it('应为每个 JSON 独立保存输入输出分割比例', () => {
     const { unmount } = renderJsonFormatter()
 
-    const firstSplitter = screen.getByRole('separator', { name: '调整输入输出宽度' })
+    const firstSplitter = screen.getByLabelText('调整输入输出宽度', { selector: '[role=separator]' })
     expect(firstSplitter).toHaveAttribute('aria-valuenow', '30')
     fireEvent.keyDown(firstSplitter, { key: 'ArrowRight' })
     expect(firstSplitter).toHaveAttribute('aria-valuenow', '32')
 
     fireEvent.click(screen.getByRole('button', { name: '新建 JSON' }))
-    const secondSplitter = screen.getByRole('separator', { name: '调整输入输出宽度' })
+    const secondSplitter = screen.getByLabelText('调整输入输出宽度', { selector: '[role=separator]' })
     expect(secondSplitter).toHaveAttribute('aria-valuenow', '30')
     fireEvent.keyDown(secondSplitter, { key: 'ArrowLeft' })
     expect(secondSplitter).toHaveAttribute('aria-valuenow', '28')
 
     fireEvent.click(screen.getByRole('tab', { name: 'JSON 1' }))
-    expect(screen.getByRole('separator', { name: '调整输入输出宽度' })).toHaveAttribute('aria-valuenow', '32')
+    expect(screen.getByLabelText('调整输入输出宽度', { selector: '[role=separator]' })).toHaveAttribute('aria-valuenow', '32')
 
     unmount()
     renderJsonFormatter()
 
     expect(screen.getByRole('tab', { name: 'JSON 1' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('separator', { name: '调整输入输出宽度' })).toHaveAttribute('aria-valuenow', '32')
+    expect(screen.getByLabelText('调整输入输出宽度', { selector: '[role=separator]' })).toHaveAttribute('aria-valuenow', '32')
     fireEvent.click(screen.getByRole('tab', { name: 'JSON 2' }))
-    expect(screen.getByRole('separator', { name: '调整输入输出宽度' })).toHaveAttribute('aria-valuenow', '28')
+    expect(screen.getByLabelText('调整输入输出宽度', { selector: '[role=separator]' })).toHaveAttribute('aria-valuenow', '28')
   })
 
   it('拖动分割线应按容器宽度调整并限制比例范围', () => {
@@ -329,7 +329,7 @@ describe('JsonFormatter', () => {
       height: 600,
       toJSON: () => ({}),
     })
-    const splitter = screen.getByRole('separator', { name: '调整输入输出宽度' })
+    const splitter = screen.getByLabelText('调整输入输出宽度', { selector: '[role=separator]' })
     splitter.setPointerCapture = vi.fn()
     splitter.hasPointerCapture = vi.fn(() => true)
     splitter.releasePointerCapture = vi.fn()

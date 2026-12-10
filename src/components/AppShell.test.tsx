@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router'
 import AppShell from './AppShell'
 import type { ToolDefinition } from '../tools/registry'
 import { TOOL_ORDER_STORAGE_KEY } from '../utils/toolOrder'

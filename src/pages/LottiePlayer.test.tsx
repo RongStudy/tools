@@ -76,7 +76,7 @@ describe('LottiePlayer', () => {
     load()
     await waitFor(() => expect(screen.getByLabelText('Lottie JSON')).toHaveValue(JSON.stringify(data, null, 2)))
     expect(fetchMock).toHaveBeenCalledWith('https://example.com/a.json', expect.objectContaining({ credentials: 'omit', signal: expect.any(AbortSignal) }))
-    expect(loadAnimation.mock.lastCall?.[0].animationData.assets[0].p).toBe('https://example.com/images/a.png')
+    await waitFor(() => expect(loadAnimation.mock.lastCall?.[0].animationData.assets[0]?.p).toBe('https://example.com/images/a.png'))
     fireEvent.change(screen.getByLabelText('Lottie JSON'), { target: { value: JSON.stringify({ ...data, nm: 'edited' }) } })
     fireEvent.click(screen.getByRole('button', { name: '播放 JSON' }))
     expect(loadAnimation.mock.lastCall?.[0].animationData.assets[0].p).toBe('https://example.com/images/a.png')

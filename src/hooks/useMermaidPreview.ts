@@ -45,8 +45,8 @@ export const useMermaidPreview = ({ documentId, code, mode, theme, locale }: Pre
   const inputFormat = useMemo(() => mode === 'auto' ? detectFormat(code) : mode, [code, mode])
   const [state, setState] = useState(EMPTY_STATE)
   const [completedInline, setCompletedInline] = useState<symbol>()
-  const activeRender = useRef<AbortController>()
-  const scheduledRender = useRef<number>()
+  const activeRender = useRef<AbortController>(undefined)
+  const scheduledRender = useRef<number>(undefined)
   const hasRendered = useRef(false)
   const markdownPreviewRef = useRef<HTMLDivElement>(null)
 

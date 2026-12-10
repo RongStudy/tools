@@ -31,6 +31,22 @@ afterEach(() => vi.unstubAllGlobals())
 
 function renderDiff() { return render(<ToastProvider><CodeDiff /></ToastProvider>) }
 
+it('复制统一差异时忽略行两侧空格，但保留末尾新增的空行', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', Object.create(window.navigator, { clipboard: { value: { writeText } } }))
+  renderDiff()
+  act(() => {
+    callbacks.current.onOriginalChange?.('  same  \n  before  \n')
+    callbacks.current.onModifiedChange?.('same\n after \n \n')
+  })
+  fireEvent.click(screen.getByRole('button', { name: '选项' }))
+  fireEvent.click(screen.getByLabelText('忽略空格'))
+  fireEvent.click(screen.getByRole('button', { name: '统一视图' }))
+  fireEvent.click(screen.getByRole('button', { name: '复制差异' }))
+
+  await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith('  same\n- before\n+ after\n+ \n'))
+})
+
 
 describe('CodeDiff 本地文件', () => {
   it('在后台完成读取仅更新发起操作的标签', async () => {

@@ -17,7 +17,7 @@ import './SplitPaneDivider.css'
 const SPLIT_KEYBOARD_STEP = 2
 
 type SplitPaneDividerProps = {
-  containerRef: RefObject<HTMLElement>
+  containerRef: RefObject<HTMLElement | null>
   ratio: number
   onRatioChange: (ratio: number) => void
   label?: string

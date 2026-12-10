@@ -47,8 +47,8 @@ export default function DirectoryTree({ workspace, activePath, onOpen, onReadErr
   const scroll = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const [focusedPath, setFocusedPath] = useState('')
-  const focusRequest = useRef<string>()
-  const refreshFocus = useRef<string>()
+  const focusRequest = useRef<string>(undefined)
+  const refreshFocus = useRef<string>(undefined)
   const [viewport, setViewport] = useState({ top: 0, height: 600, rowHeight: 30 })
   const errorHandler = useRef(onReadError)
   errorHandler.current = onReadError

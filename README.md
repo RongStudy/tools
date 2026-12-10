@@ -38,7 +38,7 @@ Forge is a developer workbench for editing local files, working with JSON and te
 | Chrome extension | Load the unpacked extension in Chrome, then click its toolbar icon. |
 | Standalone launcher | Run the executable for your OS and CPU architecture, then open the local address it prints. |
 
-Forge supports desktop browsers. On tablets, the workbench requires a viewport at least **901 px** wide. Phones show a message directing users to a desktop browser.
+Forge supports current desktop browsers. The Mermaid renderer requires Safari **17.4** or later. On tablets, the workbench requires a viewport at least **901 px** wide. Phones show a message directing users to a desktop browser.
 
 ### Download builds
 
@@ -129,12 +129,13 @@ When you open a remote Lottie URL, the browser requests animation JSON from that
 
 ### Requirements
 
-- **Node.js 24** and npm for dependencies, the development server, and frontend builds. CI uses Node.js 24.
-- **Go 1.26** for building or testing the standalone launcher.
+- **Node.js 24.15+ in the 24.x LTS line** and **npm 12.2.3+ in the 12.x line** for dependencies, the development server, and frontend builds. CI uses Node.js 24 and npm 12.2.3.
+- **Go 1.26+** for building or testing the standalone launcher. CI builds with Go 1.27.
 
 ```bash
 git clone https://github.com/RongStudy/tools.git
 cd tools
+npm install --global npm@12.2.3
 npm ci
 npm run dev
 ```
@@ -154,6 +155,7 @@ The development server defaults to `http://localhost:3000/tools/`. Use the addre
 | `npm run preview -- --outDir dist/web` | Serve a built web app for preview. Open the `/tools/` path on that server. |
 | `npm run lint` | Run ESLint. |
 | `npm test` | Run the Vitest suite. |
+| `npm run test:browser` | Build the Web and Chrome targets and run the browser suites. Install Chromium first with `npx playwright install chromium`. |
 | `npm run test:watch` | Run Vitest in watch mode. |
 
 Launcher build targets are `darwin/arm64`, `darwin/amd64`, `windows/amd64`, `windows/arm64`, and `linux/amd64`. The executable names match the artifact names, with `.exe` appended for Windows. [Go launcher documentation (简体中文)](go/README.md)

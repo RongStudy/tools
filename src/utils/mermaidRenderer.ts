@@ -33,6 +33,13 @@ export const renderMermaidSvg = (
       mermaid.initialize({
         startOnLoad: false,
         securityLevel: 'strict',
+        look: 'classic',
+        // Preserve Mermaid 11 layouts for diagram types that switched to ELK.
+        flowchart: { layout: 'dagre' },
+        class: { layout: 'dagre' },
+        state: { layout: 'dagre' },
+        er: { layout: 'dagre' },
+        requirement: { layout: 'dagre' },
         theme: light ? 'default' : 'dark',
         suppressErrorRendering: true,
         fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',

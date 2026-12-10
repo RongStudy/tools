@@ -1,6 +1,6 @@
 import { beforeEach } from 'vitest'
 import { setLocale } from '../i18n'
-import '@testing-library/jest-dom'
+import '@testing-library/jest-dom/vitest'
 
 const createMemoryStorage = (): Storage => {
   let store: Record<string, string> = {}

@@ -8,11 +8,11 @@ import type { EditorLoadState } from './monaco/types'
 const { setupMonaco, routerState } = vi.hoisted(() => ({ setupMonaco: vi.fn(), routerState: { path: '/' } }))
 vi.mock('@monaco-setup', () => ({ setupMonaco }))
 vi.mock('@platform', async () => {
-  const { MemoryRouter } = await import('react-router-dom')
+  const { MemoryRouter } = await import('react-router')
   return { PlatformRouter: ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={[routerState.path]}>{children}</MemoryRouter> }
 })
 vi.mock('./components/AppShell', async () => {
-  const { Link } = await import('react-router-dom')
+  const { Link } = await import('react-router')
   return { default: ({ children }: { children: ReactNode }) => <><Link to="/">首页</Link><Link to="/json">JSON</Link><Link to="/mermaid">Mermaid</Link><Link to="/timestamp">时间</Link>{children}</> }
 })
 vi.mock('./tools/registry', () => ({ tools: [

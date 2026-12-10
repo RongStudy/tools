@@ -22,7 +22,9 @@ describe('renderMermaidSvg', () => {
     const failure = expect(invalid).rejects.toThrow('invalid diagram')
 
     await vi.waitFor(() => expect(finishFirst).toBeTypeOf('function'))
-    expect(initialize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ theme: 'dark' }))
+    expect(initialize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      theme: 'dark', flowchart: { layout: 'dagre' }, look: 'classic', securityLevel: 'strict',
+    }))
     expect(render).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^mermaid-diagram-/), 'dark diagram')
 
     cancelled.abort()

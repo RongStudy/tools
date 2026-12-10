@@ -38,7 +38,7 @@
 | Chrome 扩展 | 从浏览器工具栏快速打开 | 加载解压后的扩展目录，点击扩展图标打开工具页 |
 | 独立程序 | 本地运行、离线使用核心工具 | 运行对应平台的可执行文件，再用浏览器访问本地地址 |
 
-推荐使用电脑浏览器。当前不支持手机使用；平板页面宽度至少需要 **901px**，宽度不足时会提示切换横屏或使用电脑。
+推荐使用当前版本的电脑浏览器。Mermaid 渲染需要 Safari **17.4** 或更高版本。手机会显示电脑端使用提示。平板页面宽度至少需要 **901px**，宽度不足时会提示切换横屏或使用电脑。
 
 ### 下载构建产物
 
@@ -130,12 +130,13 @@ Mermaid / Markdown 支持选择或拖入本地文档并预览，图表可导出 
 
 ### 环境要求
 
-- **Node.js 24** 与 npm：安装依赖、启动开发服务和构建前端，与 CI 保持一致。
-- **Go 1.26**：仅在构建独立程序或验证 Go 启动器时需要。
+- **Node.js 24.15+（24.x LTS）** 与 **npm 12.2.3+（12.x）**用于安装依赖、启动开发服务和构建前端。CI 使用 Node.js 24 和 npm 12.2.3。
+- **Go 1.26+** 用于构建独立程序或验证 Go 启动器。CI 使用 Go 1.27。
 
 ```bash
 git clone https://github.com/RongStudy/tools.git
 cd tools
+npm install --global npm@12.2.3
 npm ci
 npm run dev
 ```
@@ -156,6 +157,7 @@ npm run dev
 | `npm run lint` | 执行 ESLint 检查 |
 | `npm test` | 执行 Vitest 测试 |
 | `npm run test:watch` | 以监听模式执行测试 |
+| `npm run test:browser` | 构建 Web 和 Chrome 产物并运行浏览器测试，首次运行前执行 `npx playwright install chromium` |
 
 预览 Web 产物前先运行 `npm run build:web`，随后访问预览服务地址下的 `/tools/` 路径。
 

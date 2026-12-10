@@ -58,7 +58,7 @@ const SettingsDialog = ({ onClose, tools, onMoveTool, onResetOrder, orderSaveFai
       onClose()
     } else if (event.key === 'Tab') {
       const controls = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button, input, summary') ?? [])
-        .filter((control) => !control.matches(':disabled') && (control.matches('summary') || !control.closest('details:not([open])')))
+        .filter((control) => !control.matches(':disabled') && (control.tagName === 'SUMMARY' || !control.closest('details:not([open])')))
       const first = controls[0]
       const last = controls[controls.length - 1]
       if (event.shiftKey && document.activeElement === first) {

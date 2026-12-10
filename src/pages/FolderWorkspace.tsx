@@ -2,7 +2,7 @@ import Editor from '@monaco-editor/react'
 import EditorLoading from '../components/EditorLoading'
 import type { EditorLoadState } from '../monaco/types'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { useMatch } from 'react-router-dom'
+import { useMatch } from 'react-router'
 import DirectoryTree from '../components/DirectoryTree'
 import DocumentTab from '../components/DocumentTab'
 import EditorStatusBar from '../components/EditorStatusBar'
@@ -104,7 +104,7 @@ function MarkdownPreview({ path, content, navigation, onNavigate }: MarkdownPrev
   const { html, error, activeFormat, isRendering, markdownPreviewRef } = useMermaidPreview({ documentId: path, code: content, mode: 'markdown', theme, locale })
   const loading = Boolean(content.trim() && (!activeFormat || isRendering))
   const regionRef = useRef<HTMLDivElement>(null)
-  const handledNavigation = useRef<PreviewNavigation>()
+  const handledNavigation = useRef<PreviewNavigation>(undefined)
 
   useEffect(() => {
     const region = regionRef.current
@@ -155,7 +155,7 @@ export default function FolderWorkspace({ editorLoad }: { editorLoad?: EditorLoa
   const sequence = useRef(0)
   const picker = useRef<HTMLInputElement | null>(null)
   const launcher = useRef<HTMLButtonElement>(null)
-  const pickerRequest = useRef<symbol>()
+  const pickerRequest = useRef<symbol>(undefined)
   const { showToast } = useToast()
 
   useEffect(() => () => { pickerRequest.current = undefined }, [])
@@ -249,7 +249,7 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
   const [error, setError] = useState('')
   const [permissionLost, setPermissionLost] = useState(false)
   const [confirmation, setConfirmation] = useState<Confirm>()
-  const openRequest = useRef<symbol>()
+  const openRequest = useRef<symbol>(undefined)
   const nextModel = useRef(0)
   const mounted = useRef(true)
   const treeToggle = useRef<HTMLButtonElement>(null)

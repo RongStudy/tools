@@ -82,6 +82,7 @@ describe('MermaidRenderer', () => {
   })
 
   it('switches Monaco and Mermaid themes without replacing the editor', async () => {
+    localStorage.setItem('dev-tools:theme', 'dark')
     const ThemeToggle = () => {
       const { setThemePreference } = useAppTheme()
       return <button onClick={() => setThemePreference('light')}>切换主题</button>
@@ -304,7 +305,7 @@ describe('MermaidRenderer', () => {
     expect(screen.queryByRole('button', { name: '保存到原文件' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '加载文件' }))
-    expect(await screen.findByRole('tab', { name: '示例.md' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('tab', { name: '示例.md' })).toHaveFocus())
     expect(picker).toHaveBeenCalledOnce()
     const save = screen.getByRole('button', { name: '保存到原文件' })
     expect(save).toBeDisabled()
@@ -334,7 +335,7 @@ describe('MermaidRenderer', () => {
       items: [{ kind: 'file', getAsFileSystemHandle }],
     } })
     expect(getAsFileSystemHandle).toHaveBeenCalledOnce()
-    expect(await screen.findByRole('tab', { name: 'chart.mmd' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'chart.mmd' })).toHaveFocus())
     expect(screen.getByRole('button', { name: '保存到原文件' })).toBeDisabled()
   })
 
@@ -807,17 +808,20 @@ describe('MermaidRenderer', () => {
     fireEvent.click(screen.getByRole('button', { name: '放大图表' }))
     expect(screen.getByRole('button', { name: '重置图表缩放，当前 125%' })).toBeEnabled()
     expect(canvas).toHaveStyle({ width: '125%' })
-    expect(diagram).toHaveStyle({ width: '100%', maxWidth: '60rem' })
+    expect(diagram).toHaveStyle({ width: '100%' })
+    expect(diagram.style.maxWidth).toBe('60rem')
 
     fireEvent.click(screen.getByRole('button', { name: '重置图表缩放，当前 125%' }))
     expect(screen.getByRole('button', { name: '重置图表缩放，当前 100%' })).toBeDisabled()
     expect(canvas).toHaveStyle({ width: '100%' })
-    expect(diagram).toHaveStyle({ width: '100%', maxWidth: '48rem' })
+    expect(diagram).toHaveStyle({ width: '100%' })
+    expect(diagram.style.maxWidth).toBe('48rem')
 
     fireEvent.click(screen.getByRole('button', { name: '缩小图表' }))
     expect(screen.getByRole('button', { name: '重置图表缩放，当前 75%' })).toBeEnabled()
     expect(canvas).toHaveStyle({ width: '100%' })
-    expect(diagram).toHaveStyle({ width: '75%', maxWidth: '36rem' })
+    expect(diagram).toHaveStyle({ width: '75%' })
+    expect(diagram.style.maxWidth).toBe('36rem')
   })
 
   it('支持按住鼠标拖动超出预览区的图表', async () => {
@@ -865,7 +869,7 @@ describe('MermaidRenderer', () => {
   it('应保存内容与预览的分割比例', () => {
     const { unmount } = render(<ToastProvider><MermaidRenderer /></ToastProvider>)
 
-    const divider = screen.getByRole('separator', { name: '调整内容预览宽度' })
+    const divider = screen.getByLabelText('调整内容预览宽度', { selector: '[role=separator]' })
     expect(divider).toHaveAttribute('aria-valuenow', '30')
     fireEvent.keyDown(divider, { key: 'ArrowRight' })
     expect(divider).toHaveAttribute('aria-valuenow', '32')
@@ -873,7 +877,7 @@ describe('MermaidRenderer', () => {
     unmount()
     render(<ToastProvider><MermaidRenderer /></ToastProvider>)
 
-    expect(screen.getByRole('separator', { name: '调整内容预览宽度' })).toHaveAttribute('aria-valuenow', '32')
+    expect(screen.getByLabelText('调整内容预览宽度', { selector: '[role=separator]' })).toHaveAttribute('aria-valuenow', '32')
   })
 
   it('点击全屏按钮应切换全屏状态', async () => {

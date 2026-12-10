@@ -4,7 +4,7 @@ import { ToastProvider } from '../components/Toast'
 import { setLocale } from '../i18n'
 import { deferred, memoryLocalFile } from '../test/localFileMock'
 import { maxWorkspaceFileSize, type DirectoryHandle } from '../utils/localDirectory'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import FolderWorkspace from './FolderWorkspace'
 
 vi.mock('@monaco-editor/react', () => ({

@@ -2,7 +2,7 @@ import { t } from '../i18n'
 /**
  * Markdown 渲染模块（纯前端）
  *
- * - marked 16 + marked-katex-extension 5.x：GFM（表格/删除线/任务列表/自动链接）+ LaTeX 数学公式
+ * - Marked + marked-katex-extension：GFM（表格/删除线/任务列表/自动链接）+ LaTeX 数学公式
  * - 使用私有 Marked 实例，避免 katex 扩展污染全局 marked（mermaid 内部也使用 marked 渲染节点标签）
  * - highlight.js：围栏代码块语法高亮
  * - DOMPurify：渲染结果消毒后再注入 DOM

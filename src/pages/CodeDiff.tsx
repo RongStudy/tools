@@ -6,7 +6,7 @@ import { languageEditorOptions } from '../monaco/languageCapabilities'
 import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import { DiffEditor } from '@monaco-editor/react'
-import { diffLines, diffTrimmedLines } from 'diff'
+import { diffLines } from 'diff'
 import ToolLayout from '../components/ToolLayout'
 import ToolOptions from '../components/ToolOptions'
 import { useToast } from '../components/toastContext'
@@ -284,8 +284,12 @@ const CodeDiff = () => {
   const generateUnifiedDiff = (): string => {
     if (!originalCode && !modifiedCode) return ''
 
+    // Keep the unified view's trimmed lines and their original line endings.
+    const trimLines = (code: string) => code.split(/(\r?\n)/)
+      .map((part, index) => index % 2 === 0 ? part.trim() : part)
+      .join('')
     const diff = ignoreWhitespace
-      ? diffTrimmedLines(originalCode, modifiedCode)
+      ? diffLines(trimLines(originalCode), trimLines(modifiedCode))
       : diffLines(originalCode, modifiedCode)
     let result = ''
 

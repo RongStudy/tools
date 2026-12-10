@@ -1,0 +1,10 @@
+Forge distributes elkjs 0.12.2 as part of Mermaid. Its source is available
+under the Eclipse Public License 2.0 from the following upstream repositories.
+
+ELK JavaScript bindings and build
+https://github.com/kieler/elkjs/tree/0.12.2
+
+Eclipse Layout Kernel
+https://github.com/eclipse-elk/elk/tree/v0.12.2
+
+The Eclipse Public License 2.0 text is included in third-party.md.

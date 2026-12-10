@@ -10,7 +10,7 @@ export const useMonacoModels = (paths: string[]) => {
   const monacoRef = useRef<typeof Monaco | null>(null)
   const ownedPathsRef = useRef(new Set<string>())
   const livePathsRef = useRef(new Set(paths))
-  const cleanupTimerRef = useRef<number>()
+  const cleanupTimerRef = useRef<number>(undefined)
   const pathsKey = paths.join('\n')
   livePathsRef.current = new Set(paths)
 

@@ -1,4 +1,4 @@
-import { BrowserRouter } from 'react-router-dom'
+import { BrowserRouter } from 'react-router'
 import type { PlatformRouterComponent } from './types'
 
 /** 与 vite.config.ts 中 Web target 的 base 保持一致 */

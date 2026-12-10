@@ -1,6 +1,6 @@
 import { t, useLocale } from './i18n'
 import { Suspense, useCallback, useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { PlatformRouter } from '@platform'
 import { setupMonaco } from '@monaco-setup'
 import { ToastProvider } from './components/Toast'

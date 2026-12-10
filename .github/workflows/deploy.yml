@@ -18,23 +18,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: 1. 拉取代码
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: 2. 安装 Node.js 环境
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: 'npm'
 
       - name: 配置 PR 独立版构建所需的 Go
         if: github.event_name == 'pull_request'
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.26.x'
+          go-version: '1.27.x'
           cache: false
 
       - name: 检查前端代码
         run: |
+          npm install --global npm@12.2.3
           npm ci
           npm run lint
           npm test
@@ -80,16 +81,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: 1. 拉取代码
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: 2. 安装 Node.js 环境
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: 'npm'
 
       - name: 3. 安装依赖并打包 Chrome 扩展产物
         run: |
+          npm install --global npm@12.2.3
           npm ci
           npm run build:chrome
 
@@ -109,20 +111,25 @@ jobs:
   # Go 检查可在 Web 打包时执行，静态资源目录有 Git 占位文件。
   go-check:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go-version: ['1.26.x', '1.27.x']
     steps:
       - name: 1. 拉取代码
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: 2. 安装 Go 环境
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.26.x'
+          go-version: ${{ matrix.go-version }}
           cache: false # 仅使用标准库，没有 go.sum。
 
       - name: 3. 检查 Go 代码
         working-directory: ./go
         run: |
           test -z "$(gofmt -l .)"
+          go build ./...
           go vet ./...
           go test -race ./...
 
@@ -154,12 +161,12 @@ jobs:
       BINARY_EXTENSION: ${{ matrix.extension }}
     steps:
       - name: 1. 拉取代码
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: 2. 安装 Go 环境
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.26.x'
+          go-version: '1.27.x'
           cache: false # 仅使用标准库，没有 go.sum。
 
       - name: 3. 下载 Web 构建产物

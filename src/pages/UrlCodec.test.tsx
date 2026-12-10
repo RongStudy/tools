@@ -112,7 +112,7 @@ describe('UrlCodec', () => {
   it('应保存输入输出的分割比例', () => {
     const { unmount } = renderUrlCodec()
 
-    const divider = screen.getByRole('separator', { name: '调整输入输出宽度' })
+    const divider = screen.getByLabelText('调整输入输出宽度', { selector: '[role=separator]' })
     expect(divider).toHaveAttribute('aria-valuenow', '30')
     fireEvent.keyDown(divider, { key: 'ArrowLeft' })
     expect(divider).toHaveAttribute('aria-valuenow', '28')
@@ -120,6 +120,6 @@ describe('UrlCodec', () => {
     unmount()
     renderUrlCodec()
 
-    expect(screen.getByRole('separator', { name: '调整输入输出宽度' })).toHaveAttribute('aria-valuenow', '28')
+    expect(screen.getByLabelText('调整输入输出宽度', { selector: '[role=separator]' })).toHaveAttribute('aria-valuenow', '28')
   })
 })

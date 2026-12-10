@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import purgecss from '@fullhuman/postcss-purgecss'
 import react from '@vitejs/plugin-react'
-import type { OutputBundle, OutputChunk } from 'rollup'
-import { defineConfig, normalizePath, transformWithEsbuild, type Plugin } from 'vite'
+import { transform as transformCss } from 'lightningcss'
+import { build, type OutputBundle, type OutputChunk } from 'rolldown'
+import { defineConfig, normalizePath, type Plugin } from 'vite'
 
 type BuildTarget = 'web' | 'chrome'
 
@@ -13,11 +14,12 @@ const packageJsonPath = fileURLToPath(new URL('./package.json', import.meta.url)
 const toolCatalogPath = fileURLToPath(new URL('./src/tools/catalog.json', import.meta.url))
 const workbenchPath = normalizePath(fileURLToPath(new URL('./src/Workbench.tsx', import.meta.url)))
 const jsonPagePath = normalizePath(fileURLToPath(new URL('./src/pages/JsonFormatter.tsx', import.meta.url)))
-const deviceUtilsPath = fileURLToPath(new URL('./src/utils/device.ts', import.meta.url))
+const routePreloadsPath = fileURLToPath(new URL('./src/routePreloads.ts', import.meta.url))
 const srcDir = normalizePath(fileURLToPath(new URL('./src/', import.meta.url)))
 const indexPath = normalizePath(fileURLToPath(new URL('./index.html', import.meta.url)))
 const mainPath = `${srcDir}main.tsx`
 const webBase = '/tools/'
+const webEntryFileName = 'assets/forge-entry-[hash].js'
 const routePreloadMarker = '<!-- tool route preloads -->'
 const criticalStylesLink = '<link rel="stylesheet" href="/src/styles/critical.css" />'
 const criticalStylesPath = `${srcDir}styles/critical.css`
@@ -95,11 +97,12 @@ const webRouteEntries = (): Plugin => ({
       const indexHtml = index.source.toString()
       const criticalStyle = indexHtml.match(/<style>([\s\S]*?)<\/style>/)
       if (!criticalStyle) this.error('Web build requires inline critical CSS')
-      const { code: criticalCss } = await transformWithEsbuild(criticalStyle[1], criticalStylesPath, {
-        loader: 'css',
+      const { code: criticalCss } = transformCss({
+        filename: criticalStylesPath,
+        code: Buffer.from(criticalStyle[1]),
         minify: true,
       })
-      const html = indexHtml.replace(criticalStyle[0], () => `<style>${criticalCss.trim()}</style>`).replace(/<link rel="stylesheet"[^>]*>/g, (link) => (
+      const html = indexHtml.replace(criticalStyle[0], () => `<style>${criticalCss.toString().trim()}</style>`).replace(/<link rel="stylesheet"[^>]*>/g, (link) => (
         link.replace('rel="stylesheet"', `rel="preload" as="style" onload="this.onload=null;this.rel='stylesheet'"`)
         + `\n    <noscript>${link}</noscript>`
       ))
@@ -107,18 +110,17 @@ const webRouteEntries = (): Plugin => ({
 
       // Run the same device check as App before the browser needs to fetch the app entry.
       // The hint links stay inert inside the template until the check succeeds.
-      const { code } = await transformWithEsbuild(`${readFileSync(deviceUtilsPath, 'utf8')}
-        if (canUseWorkbench(getDeviceKind(), window.innerWidth)) {
-          for (const id of ['workbench-route-preloads', 'json-route-preloads']) {
-            const hints = document.getElementById(id)
-            if (hints) document.head.append(hints.content)
-          }
-        }
-      `, deviceUtilsPath, { format: 'iife', minify: true, target: 'es2020' })
+      const { output: [preloadScript] } = await build({
+        input: routePreloadsPath,
+        write: false,
+        output: { format: 'iife', minify: true },
+        transform: { target: 'es2020' },
+      })
+      if (preloadScript.type !== 'chunk') this.error('Expected an inline route preload script')
       const routeHtml = (additionalHints: string[] = []) => html.replace(routePreloadMarker, () => [
         ...workbenchHints,
         ...additionalHints,
-        `<script>${code.trim()}</script>`,
+        `<script>${preloadScript.code.trim()}</script>`,
       ].join('\n    '))
       index.source = routeHtml()
 
@@ -153,7 +155,7 @@ const purgeAppCss = () => {
   const onceExit = plugin.OnceExit
   return {
     ...plugin,
-    OnceExit(root, helpers) {
+    OnceExit(...[root, helpers]: Parameters<typeof onceExit>) {
       const file = normalizePath(root.source?.input.file ?? '').split('?')[0]
       // Markdown HTML and vendor styles contain selectors supplied by third-party renderers.
       if (file === indexPath || (
@@ -197,21 +199,38 @@ export default defineConfig(({ mode, command }) => {
     css: command === 'build' ? { postcss: { plugins: [purgeAppCss()] } } : undefined,
     resolve: {
       // 平台差异集中在 alias 选定的适配模块里，业务代码不感知运行环境。
-      alias: {
-        '@platform': fileURLToPath(new URL(`./src/platform/${target}.tsx`, import.meta.url)),
-        '@monaco-setup': fileURLToPath(new URL(`./src/monaco/${target}.ts`, import.meta.url)),
-      },
+      alias: [
+        { find: '@platform', replacement: fileURLToPath(new URL(`./src/platform/${target}.tsx`, import.meta.url)) },
+        { find: '@monaco-setup', replacement: fileURLToPath(new URL(`./src/monaco/${target}.ts`, import.meta.url)) },
+        // Monaco 0.58 bundles its own sanitizer. Use the maintained DOMPurify package for its ESM build.
+        {
+          find: './dompurify/dompurify.js',
+          replacement: fileURLToPath(new URL('./src/monaco/domPurify.ts', import.meta.url)),
+        },
+      ],
     },
     build: {
       // 两个 target 使用独立输出目录，避免产物互相覆盖或残留。
       outDir: isChrome ? 'dist/chrome' : 'dist/web',
+      license: { fileName: 'licenses/third-party.md' },
       sourcemap: false,
       cssCodeSplit: true,
-      rollupOptions: {
+      modulePreload: isChrome ? true : {
+        // The document has already loaded the entry before any dynamic import runs.
+        // Avoid preloading it again through route chunks that import shared entry code.
+        resolveDependencies: (_file, dependencies, { hostType }) => hostType === 'js'
+          ? dependencies.filter((file) => !file.startsWith('assets/forge-entry-'))
+          : dependencies,
+      },
+      rolldownOptions: {
         output: {
-          onlyExplicitManualChunks: true,
-          manualChunks(id) {
-            if (id.includes('/node_modules/lottie-web/')) return 'lottie-player'
+          ...(isChrome ? {} : { entryFileNames: webEntryFileName }),
+          codeSplitting: {
+            groups: [{
+              name: 'lottie-player',
+              test: /\/node_modules\/lottie-web\//,
+              includeDependenciesRecursively: false,
+            }],
           },
         },
       },

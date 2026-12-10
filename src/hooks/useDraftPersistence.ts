@@ -19,8 +19,8 @@ export const useDraftPersistence = <T,>(key: string, value: T, revision: unknown
   const lastSnapshot = useRef(sync?.initialSnapshot ?? null)
   const dirty = useRef(false)
   const failed = useRef(false)
-  const skipSaveAtRevision = useRef<{ revision: unknown }>()
-  const timer = useRef<ReturnType<typeof setTimeout>>()
+  const skipSaveAtRevision = useRef<{ revision: unknown }>(undefined)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const flush = useRef(() => {})
   const cancelSave = useCallback(() => {
     clearTimeout(timer.current)

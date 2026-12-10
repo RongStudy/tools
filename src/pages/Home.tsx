@@ -1,5 +1,5 @@
 import { t, useLocale } from '../i18n'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import ToolIcon from '../components/ToolIcon'
 import { homeCards } from '../tools/catalog'
 
