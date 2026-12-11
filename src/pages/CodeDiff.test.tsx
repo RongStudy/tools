@@ -188,7 +188,7 @@ describe('CodeDiff', () => {
     expect(screen.getByTestId('diff-editor')).toHaveAttribute('data-show-moves', 'true')
   })
 
-  it('重新挂载后应恢复两天内保存的左右文档内容', async () => {
+  it('重新挂载后保留两侧文件关联并从重新选择的文件读取内容', async () => {
     const { unmount } = renderCodeDiff()
 
     const originalText = 'const before = 1\n'
@@ -213,8 +213,13 @@ describe('CodeDiff', () => {
     unmount()
     renderCodeDiff()
 
-    expect(screen.getByLabelText('original-code')).toHaveValue(originalText)
-    expect(screen.getByLabelText('modified-code')).toHaveValue(modifiedText)
+    expect(screen.getByLabelText('original-code')).toHaveValue('')
+    expect(screen.getByLabelText('modified-code')).toHaveValue('')
+    const saved = localStorage.getItem('dev-tools:code-diff:draft')
+    expect(saved).toContain('before.ts')
+    expect(saved).toContain('after.ts')
+    expect(saved).not.toContain('const before')
+    expect(saved).not.toContain('const after')
   })
 
   it('可以新增多个对比标签并保留各自的左右代码', async () => {

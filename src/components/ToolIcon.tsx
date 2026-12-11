@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import searchIcon from '../assets/tool-icons/search.png'
+import searchIcon from '../assets/tool-icons/search.webp'
 
 export type ToolIconName = 'home' | 'json' | 'diff' | 'regex' | 'codec' | 'diagram' | 'clock' | 'note' | 'search' | 'animation' | 'settings' | 'qr' | 'folder'
 

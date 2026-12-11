@@ -70,6 +70,8 @@ export const downloadMarkdownHtml = async (previewElement: HTMLDivElement, layou
     const svg = block.querySelector('svg')
     if (!svg) continue
     svg.style.removeProperty('width')
+    svg.style.removeProperty('height')
+    svg.style.removeProperty('max-width')
     if (!svg.style.length) svg.removeAttribute('style')
     block.replaceChildren(svg)
   }

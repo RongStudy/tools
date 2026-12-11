@@ -44,12 +44,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           npm run build:go -- --target linux/amd64
-          ./dist/bin/forge-linux-amd64 -addr 127.0.0.1:8080 &
-          forge_pid=$!
-          trap 'kill "$forge_pid" 2>/dev/null || true' EXIT
-          curl --fail --silent --show-error --retry 5 --retry-connrefused \
-            http://127.0.0.1:8080/tools/ -o /tmp/forge-index.html
-          cmp /tmp/forge-index.html dist/web/index.html
+          bash scripts/check-go-http.sh ./dist/bin/forge-linux-amd64 dist/web
 
       - name: 构建 Web 发布产物
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -175,6 +170,11 @@ jobs:
           name: github-pages
           path: ${{ runner.temp }}/forge-web
 
+      - name: 配置资源预压缩环境
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
       - name: 4. 嵌入 Web 产物并编译 Go 启动器
         working-directory: ./go
         env:
@@ -184,8 +184,13 @@ jobs:
         run: |
           tar -xf "$RUNNER_TEMP/forge-web/artifact.tar" -C internal/web/static/site
           test -s internal/web/static/site/index.html
+          node ../scripts/compress-go-assets.mjs
           mkdir -p ../dist/bin
           go build -trimpath -ldflags='-s -w' -o "../dist/bin/${BINARY_NAME}${BINARY_EXTENSION}" ./cmd/forge
+
+      - name: 验证 Linux 发布产物的 HTTP 响应
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: bash scripts/check-go-http.sh ./dist/bin/forge-linux-amd64 go/internal/web/static/site
 
       - name: 5. 上传可执行文件
         uses: actions/upload-artifact@v7

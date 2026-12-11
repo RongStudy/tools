@@ -9,6 +9,8 @@ export const localTextFileLimits = {
 
 export type LocalFileHandle = {
   getFile: () => Promise<File>
+  queryPermission?: (options: { mode: 'read' | 'readwrite' }) => Promise<PermissionState>
+  requestPermission?: (options: { mode: 'read' | 'readwrite' }) => Promise<PermissionState>
   createWritable: () => Promise<{ write: (content: Uint8Array<ArrayBuffer>) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void> }>
 }
 
@@ -109,9 +111,34 @@ export const fileErrorName = (error: unknown) => typeof error === 'object' && er
 
 export const isFilePickerCancelled = (error: unknown) => fileErrorName(error) === 'AbortError'
 
+export type LocalSourceStatus = 'changed' | 'missing' | 'permission' | 'reselect'
+
+export const localSourceStatus = (error: unknown): LocalSourceStatus | undefined => {
+  const name = fileErrorName(error)
+  if (name === 'NotFoundError') return 'missing'
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'permission'
+}
+
+export const localSourceStatusLabel = (status?: LocalSourceStatus) => {
+  switch (status) {
+    case 'changed': return t('文件已在外部修改')
+    case 'missing': return t('文件不存在')
+    case 'permission': return t('需要重新授权')
+    case 'reselect': return t('需要重新选择文件')
+  }
+}
+
+export async function fileBytesMatch(file: File, baseline: OpenLocalFile) {
+  if (file.size !== baseline.bytes.length) return false
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  return bytes.length === baseline.bytes.length && bytes.every((byte, index) => byte === baseline.bytes[index])
+}
+
 export const localFileErrorMessage = (error: unknown, action: 'load' | 'save') => {
   if (error instanceof LocalFileError) return error.message
-  if (fileErrorName(error) === 'NotAllowedError' || fileErrorName(error) === 'SecurityError') {
+  const status = localSourceStatus(error)
+  if (status === 'missing') return t('文件不存在')
+  if (status === 'permission') {
     return t("文件访问未获授权，请重新选择文件并允许访问")
   }
   return action === 'load' ? t("加载文件失败，请重试") : t("保存原文件失败，请重试")

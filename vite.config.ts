@@ -13,9 +13,15 @@ const chromeDir = fileURLToPath(new URL('./chrome/', import.meta.url))
 const packageJsonPath = fileURLToPath(new URL('./package.json', import.meta.url))
 const toolCatalogPath = fileURLToPath(new URL('./src/tools/catalog.json', import.meta.url))
 const workbenchPath = normalizePath(fileURLToPath(new URL('./src/Workbench.tsx', import.meta.url)))
-const jsonPagePath = normalizePath(fileURLToPath(new URL('./src/pages/JsonFormatter.tsx', import.meta.url)))
+const editorRuntimePath = normalizePath(fileURLToPath(new URL('./src/monaco/runtime.ts', import.meta.url)))
 const routePreloadsPath = fileURLToPath(new URL('./src/routePreloads.ts', import.meta.url))
 const srcDir = normalizePath(fileURLToPath(new URL('./src/', import.meta.url)))
+// These tools automatically open Monaco on every direct visit.
+const preloadedTools = {
+  json: 'JsonFormatter',
+  scratchPad: 'ScratchPad',
+  codeDiff: 'CodeDiff',
+}
 const indexPath = normalizePath(fileURLToPath(new URL('./index.html', import.meta.url)))
 const mainPath = `${srcDir}main.tsx`
 const webBase = '/tools/'
@@ -39,9 +45,9 @@ const collectStaticAssets = (bundle: OutputBundle, chunk: OutputChunk, scripts: 
   }
 }
 
-const preloadMarkup = (scripts: Set<string>, styles: Set<string>) => [
+const preloadMarkup = (scripts: Set<string>, styles: Set<string>, lowPriority = false) => [
   ...Array.from(styles, (file) => `<link rel="preload" as="style" crossorigin href="${webBase}${file}">`),
-  ...Array.from(scripts, (file) => `<link rel="modulepreload" crossorigin href="${webBase}${file}">`),
+  ...Array.from(scripts, (file) => `<link rel="modulepreload" crossorigin${lowPriority ? ' fetchpriority="low"' : ''} href="${webBase}${file}">`),
 ]
 
 const preloadTemplate = (id: string, links: string[]) => [
@@ -73,27 +79,32 @@ const webRouteEntries = (): Plugin => ({
       // Vite can omit the HTML facade when it only imports the app entry.
       const entry = chunks.find((chunk) => chunk.moduleIds.includes(mainPath))
       const workbench = chunks.find((chunk) => chunk.moduleIds.includes(workbenchPath))
-      const jsonPage = chunks.find((chunk) => chunk.moduleIds.includes(jsonPagePath))
       if (!entry) this.error('Route preloads require the app entry chunk')
       if (!workbench) this.error('Route preloads require the workbench chunk')
-      if (!jsonPage) this.error('Route preloads require the JSON page chunk')
 
       const knownScripts = new Set<string>()
       const knownStyles = new Set<string>()
       collectStaticAssets(bundle, entry, knownScripts, knownStyles)
-      const newPreloads = (chunk: OutputChunk) => {
+      const newPreloads = (chunk: OutputChunk, scriptsOnly = false) => {
         const scripts = new Set<string>()
         const styles = new Set<string>()
         collectStaticAssets(bundle, chunk, scripts, styles)
         knownScripts.forEach((file) => scripts.delete(file))
         knownStyles.forEach((file) => styles.delete(file))
-        scripts.forEach((file) => knownScripts.add(file))
-        styles.forEach((file) => knownStyles.add(file))
-        return preloadMarkup(scripts, styles)
+        return preloadMarkup(scripts, scriptsOnly ? new Set<string>() : styles, scriptsOnly)
       }
-      // Leave on-demand dependencies such as the editor engine out of the HTML.
       const workbenchHints = preloadTemplate('workbench-route-preloads', newPreloads(workbench))
-      const jsonHints = preloadTemplate('json-route-preloads', newPreloads(jsonPage))
+      collectStaticAssets(bundle, workbench, knownScripts, knownStyles)
+      const editorRuntime = chunks.find((chunk) => chunk.moduleIds.includes(editorRuntimePath))
+      if (!editorRuntime) this.error('Route preloads require the editor runtime chunk')
+      const editorHints = preloadTemplate('editor-route-preloads', newPreloads(editorRuntime, true))
+      const routeHints = new Map<string, string[]>()
+      for (const [id, page] of Object.entries(preloadedTools)) {
+        const chunk = chunks.find((output) => output.moduleIds.includes(`${srcDir}pages/${page}.tsx`))
+        if (!chunk) this.error(`Route preloads require the ${page} chunk`)
+        const hints = preloadTemplate('tool-route-preloads', newPreloads(chunk))
+        routeHints.set(id, [...hints, ...editorHints])
+      }
       const indexHtml = index.source.toString()
       const criticalStyle = indexHtml.match(/<style>([\s\S]*?)<\/style>/)
       if (!criticalStyle) this.error('Web build requires inline critical CSS')
@@ -127,10 +138,11 @@ const webRouteEntries = (): Plugin => ({
       const catalog = JSON.parse(readFileSync(toolCatalogPath, 'utf8')) as Record<string, { path: string }>
       for (const [id, { path }] of Object.entries(catalog)) {
         if (path === '/') continue
+        const hints = routeHints.get(id)
         this.emitFile({
           type: 'asset',
           fileName: `${path.slice(1)}/index.html`,
-          source: id === 'json' ? routeHtml(jsonHints) : index.source,
+          source: hints ? routeHtml(hints) : index.source,
         })
       }
     },

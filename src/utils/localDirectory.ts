@@ -6,7 +6,9 @@ type DirectoryOptions = { mode: 'readwrite' }
 export type DirectoryHandle = {
   name: string
   kind: 'directory'
+  isSameEntry?: (other: DirectoryHandle) => Promise<boolean>
   values: () => AsyncIterableIterator<DirectoryHandle | (LocalFileHandle & { name: string; kind: 'file' })>
+  queryPermission?: (options: DirectoryOptions) => Promise<PermissionState>
   requestPermission?: (options: DirectoryOptions) => Promise<PermissionState>
 }
 type DirectoryPickerWindow = Window & {
@@ -37,6 +39,10 @@ export const canPickDirectory = () => window.isSecureContext !== false && typeof
 
 export async function pickDirectory(): Promise<DirectoryWorkspace> {
   const handle = await (window as DirectoryPickerWindow).showDirectoryPicker!({ mode: 'readwrite' })
+  return workspaceFromHandle(handle)
+}
+
+export function workspaceFromHandle(handle: DirectoryHandle): DirectoryWorkspace {
   return { name: handle.name, handle, list: () => listDirectory(handle, '') }
 }
 

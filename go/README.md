@@ -32,7 +32,9 @@ npm run build:go -- --target darwin/arm64
 
 分发时只需对应平台的可执行文件。资源通过 `go:embed` 直接读取，不解压到运行目录；运行时不依赖 Node.js、Go 或源码。核心工具可离线使用，远程 Lottie URL 等外部资源仍需网络。草稿保存在浏览器中，更换域名或端口会使用另一份本地存储。
 
-构建脚本 `scripts/build-go.mjs` 先执行现有 `build:web`，再清理并复制 `dist/web` 到 embed 目录，最后以 `CGO_ENABLED=0` 交叉编译。无需在本机安装其他平台的 C 工具链。Go 的静态文件处理复用 Web 构建生成的各工具 `index.html`，缺失文件返回 404，禁止目录列表。
+构建脚本 `scripts/build-go.mjs` 先执行现有 `build:web`，再清理并复制 `dist/web` 到 embed 目录，预压缩静态资源，最后以 `CGO_ENABLED=0` 交叉编译。无需在本机安装其他平台的 C 工具链。Go 的静态文件处理复用 Web 构建生成的各工具 `index.html`，缺失文件返回 404，禁止目录列表。
+
+启动器同时嵌入原始资源和体积更小的 gzip 副本，根据浏览器支持情况选择响应。原始资源支持字节范围请求，gzip 资源始终返回完整表示。Vite 带内容哈希的静态资源可缓存一年，HTML 及其他非版本化资源保持 `no-cache`。这些优化也适用于 IP 地址和 HTTP/1.1 部署。
 
 ## 验证
 

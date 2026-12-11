@@ -99,14 +99,15 @@ The executable bundles the web app and runs on its own. Local tools work offline
 - Saved drafts sync between tabs for the same tool within the same browser and site. Forge checks for the latest saved version when you return to a tab and preserves any pending edits in that tab.
 - Use **Clear saved draft** in the tool's options menu to remove its saved draft. The current editor contents stay open. With autosave enabled, your next edit starts a new draft.
 - Drafts, language, theme, and navigation order are stored in the current browser. A different browser, hostname, or port uses separate storage. Clearing site data deletes drafts.
+- JSON Format saves the input, selected operation, and document settings. It recomputes the output and errors when you reopen a JSON tab. Older drafts without an operation reopen with Format.
 
 ### Folder Workspace
 
 Open **Folder Workspace** from Home, select **Folders** in the toolbar, or use tool search. Choose a local folder and select a UTF-8 text file from the tree. The workspace supports files up to **10 MB** and keeps edits in their own tabs while the page stays open.
 
 - **Chrome and Edge** can request permission to write back to original files over HTTPS or on a loopback address. Before saving, Forge checks whether the file changed on disk. If it finds a conflict, it keeps your edits and asks you to reload the file.
-- **Safari and Firefox** import a folder snapshot. Download edited files as copies. Import the folder again to pick up changes on disk.
-- Closing or changing the workspace prompts you to handle unsaved edits. Refreshing the page requires you to choose the folder again. Forge processes folder contents in the browser.
+- Browsers without folder access, including Chrome and Edge on plain LAN HTTP, import a folder snapshot. Reloading a file tab in this mode asks you to import the folder again. Download edited files as copies.
+- Forge saves folder and tab metadata with draft autosave. With a supported folder handle and permission, it reopens tabs from disk on refresh. Otherwise, grant access again or reselect the folder. Closing or changing the workspace prompts you to handle unsaved edits.
 
 ### Individual files
 
@@ -114,8 +115,9 @@ Scratch Pad, Code Diff, and Mermaid / Markdown can load local text files. Scratc
 
 - Writeback supports UTF-8 text and preserves a UTF-8 byte order mark (BOM).
 - Forge checks for external changes before writing and stops the save if it finds a conflict.
-- File handles last for the current page session. Loading a saved draft restores the text. To save to disk again, reopen the local file to grant access.
-- Standard file loading and export work through the browser's file picker and download controls.
+- Imported file bodies and edits stay in the open page. With autosave enabled, Forge saves tab metadata and, where supported, a file handle. A restored tab reads the latest file from disk after permission is granted. Export or copy any legacy file drafts you want to keep before leaving the page.
+- When returning to Forge or switching file tabs, a connected tab can flag changed or missing files. Use the tab's reload action to reread the file. If it is missing, you can copy or export the text still in the editor and select a replacement file.
+- On plain LAN HTTP and browsers with standard file pickers, select the file again to get its latest content. A snapshot cannot detect changes or deletions on disk.
 
 In Mermaid / Markdown, select or drop a local document to preview it. Export diagrams as SVG or PNG and Markdown as HTML.
 

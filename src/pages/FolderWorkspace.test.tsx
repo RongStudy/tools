@@ -343,6 +343,24 @@ describe('Folder workspace', () => {
     expect(button('Save to original file')).toBeDisabled()
   })
 
+  it('reimports snapshots from tab actions and restores paths without saving file bodies', async () => {
+    vi.stubGlobal('showDirectoryPicker', undefined)
+    renderWorkspace()
+    const input = screen.getByLabelText('Choose local folder')
+    fireEvent.change(input, { target: { files: [imported('project/a.txt', 'first'), imported('project/b.txt', 'second')] } })
+    await openFile('a.txt')
+    await openFile('b.txt')
+    const saved = localStorage.getItem('dev-tools:folder-workspace:tabs')!
+    expect(saved).toContain('a.txt')
+    expect(saved).not.toContain('first')
+    click('Import folder again · b.txt')
+    fireEvent.change(input, { target: { files: [imported('project/a.txt', 'updated')] } })
+    await screen.findByRole('tab', { name: 'b.txt' })
+    expect(await screen.findByText('File is absent from the imported folder snapshot', { selector: '.document-tab-file-status' })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: 'a.txt' }))
+    expect(screen.getByRole('textbox', { name: 'a.txt' })).toHaveValue('updated')
+  })
+
   it('keeps edits made during a write and rejects overlapping saves', async () => {
     const file = disk('a.txt', 'before')
     const commit = deferred<void>()

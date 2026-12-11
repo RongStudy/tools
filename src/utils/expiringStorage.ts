@@ -95,6 +95,20 @@ export const readExpiringStorageSnapshot = <T>(key: string): { serialized: strin
 
 export const readExpiringStorage = <T>(key: string): T | null => readExpiringStorageSnapshot<T>(key)?.value ?? null
 
+/** Replace a legacy payload without extending its retention or overwriting a newer draft. */
+export const rewriteExpiringStorageSnapshot = (key: string, previous: string, value: unknown) => {
+  const storage = getLocalStorage()
+  try {
+    if (storage?.getItem(key) !== previous) return
+    const payload = JSON.parse(previous) as ExpiringStoragePayload<unknown>
+    const next = JSON.stringify({ ...payload, value })
+    if (next !== previous) storage.setItem(key, next)
+    return next
+  } catch {
+    return undefined
+  }
+}
+
 export const writeExpiringStorageSnapshot = <T>(
   key: string,
   value: T,

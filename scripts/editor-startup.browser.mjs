@@ -36,9 +36,11 @@ test('editor tool startup', { timeout: 45_000 }, async (t) => {
     assert.ok(requests.some((url) => monacoRequest.test(url)))
   })
 
-  await t.test('Lottie can show its sample while the JSON editor is downloading', async (t) => {
+  await t.test('Lottie plays before requesting Monaco and loads the editor on demand', async (t) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
     t.after(() => page.close())
+    const requests = []
+    page.on('request', (request) => requests.push(request.url()))
     let releaseEditor
     const pendingEditor = new Promise((resolve) => { releaseEditor = resolve })
     await page.route(monacoRequest, async (route) => {
@@ -46,10 +48,12 @@ test('editor tool startup', { timeout: 45_000 }, async (t) => {
       await route.continue()
     })
     try {
-      const editorRequest = page.waitForRequest(monacoRequest)
       await navigate(page, 'lottie')
       await page.getByRole('textbox', { name: 'Animation URL' }).waitFor()
       await page.locator('.lottie-canvas svg').waitFor()
+      assert.ok(requests.every((url) => !monacoRequest.test(url)))
+      const editorRequest = page.waitForRequest(monacoRequest)
+      await page.getByRole('button', { name: 'Load editor', exact: true }).click()
       await editorRequest
       assert.equal(await page.locator('.lottie-editor .monaco-editor').count(), 0)
     } finally {
@@ -58,18 +62,49 @@ test('editor tool startup', { timeout: 45_000 }, async (t) => {
     await page.locator('.lottie-editor .monaco-editor').waitFor()
   })
 
-  await t.test('Mermaid requests its preview engine before the editor', async (t) => {
+  await t.test('Mermaid renders its first diagram before requesting the editor', async (t) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
     t.after(() => page.close())
     const requests = []
     page.on('request', (request) => requests.push(request.url()))
-    await navigate(page, 'mermaid')
-    await page.locator('.mermaid-diagram svg').waitFor()
+    const { promise: release, resolve: releaseEditor } = Promise.withResolvers()
+    await page.route(monacoRequest, async (route) => {
+      await release
+      await route.continue()
+    })
+    try {
+      const editorRequest = page.waitForRequest(monacoRequest)
+      await navigate(page, 'mermaid')
+      await editorRequest
+      assert.equal(await page.locator('.mermaid-diagram svg').count(), 1)
+    } finally {
+      releaseEditor()
+    }
     await page.locator('.mermaid-code-panel .monaco-editor').waitFor()
     const previewIndex = requests.findIndex((url) => /\/mermaid\.core-[^/]+\.js$/.test(url))
     const editorIndex = requests.findIndex((url) => monacoRequest.test(url))
     assert.ok(previewIndex >= 0 && editorIndex > previewIndex)
   })
+
+  for (const [path, title] of [['scratch-pad', 'Scratch Pad'], ['code-diff', 'Code Diff']]) {
+    await t.test(`${title} shows its tool controls while Monaco downloads`, async (t) => {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+      t.after(() => page.close())
+      const { promise: release, resolve: releaseEditor } = Promise.withResolvers()
+      await page.route(monacoRequest, async (route) => {
+        await release
+        await route.continue()
+      })
+      try {
+        await navigate(page, path)
+        await page.getByRole('heading', { name: title, exact: true }).waitFor()
+        assert.equal(await page.locator('.monaco-editor').count(), 0)
+      } finally {
+        releaseEditor()
+      }
+      await page.locator('.monaco-editor').first().waitFor()
+    })
+  }
 
   await t.test('Code Diff shows a stable initial split', async (t) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })

@@ -156,6 +156,7 @@
 
 .mermaid-preview-body.has-diagram {
   cursor: grab;
+  user-select: none;
 }
 
 .mermaid-preview-body.is-dragging {
@@ -178,18 +179,20 @@
 }
 
 .mermaid-diagram {
-  display: flex;
+  display: block;
   flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
+  width: max-content;
   min-height: min-content;
 }
 
 .mermaid-diagram svg {
   display: block;
-  width: 100%;
-  max-width: 100% !important;
   height: auto;
+}
+
+.mermaid-preview-body.has-diagram:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
 }
 
 .mermaid-zoom-controls {

@@ -282,6 +282,27 @@ describe('MermaidRenderer', () => {
     expect(screen.getByRole('combobox', { name: '渲染格式' })).toHaveValue('mermaid')
   })
 
+  it('仅持久化文件关联，刷新后重新选择并校验替换文件', async () => {
+    const { unmount } = render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+    fireEvent.change(screen.getByLabelText('选择 Markdown 或 Mermaid 文件'), {
+      target: { files: [new File(['# Imported body'], 'source.md')] },
+    })
+    await screen.findByRole('tab', { name: 'source.md' })
+    unmount()
+    const snapshot = localStorage.getItem('dev-tools:mermaid-renderer:draft')!
+    expect(snapshot).toContain('source.md')
+    expect(snapshot).not.toContain('Imported body')
+    render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+    expect(screen.getByLabelText('内容编辑器')).toHaveValue('')
+    fireEvent.click(await screen.findByRole('button', { name: '重新选择文件 · source.md' }))
+    fireEvent.change(screen.getByLabelText('重新选择文件'), { target: { files: [new File(['bad'], 'wrong.png')] } })
+    await screen.findByRole('button', { name: '关闭通知：请选择 Markdown、Mermaid 或文本文件' })
+    expect(screen.getByLabelText('内容编辑器')).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: '重新选择文件 · source.md' }))
+    fireEvent.change(screen.getByLabelText('重新选择文件'), { target: { files: [new File(['# Latest body'], 'source.md')] } })
+    await waitFor(() => expect(screen.getByLabelText('内容编辑器')).toHaveValue('# Latest body'))
+  })
+
   it('拖入 Mermaid 文件时高亮面板并加载图表', async () => {
     render(<ToastProvider><MermaidRenderer /></ToastProvider>)
     await screen.findByRole('img', { name: 'Mermaid 图表预览' })
@@ -459,8 +480,10 @@ describe('MermaidRenderer', () => {
       target: { value: 'flowchart LR\n A[broken' },
     })
     await screen.findByRole('alert')
+    await waitFor(() => expect(setMarkersMock.mock.lastCall?.[2]).toEqual([
+      expect.objectContaining({ startLineNumber: 2, severity: 8 }),
+    ]))
     const firstModel = setMarkersMock.mock.lastCall?.[0]
-    expect(setMarkersMock.mock.lastCall?.[2]).toEqual([expect.objectContaining({ startLineNumber: 2, severity: 8 })])
     fireEvent.click(screen.getByRole('button', { name: /全屏/ }))
     setMarkersMock.mockClear()
     fireEvent.click(screen.getByRole('button', { name: /退出全屏/ }))
@@ -622,14 +645,14 @@ describe('MermaidRenderer', () => {
       await waitFor(() => expect(exportButton).toBeEnabled())
       const preview = screen.getByTestId('markdown-preview')
       fireEvent.click(preview.querySelector('button[aria-label="放大图表"]')!)
-      expect(preview.querySelector('.mermaid-block-canvas')).toHaveStyle({ width: '125%' })
+      expect(preview.querySelector('.mermaid-block-canvas')).toHaveStyle({ width: '1.25px' })
       fireEvent.click(exportButton)
       await waitFor(() => expect(capturedBlob).toBeDefined())
       const html = await capturedBlob!.text()
       expect(html).toContain('<svg><text>export diagram</text></svg>')
       expect(html).not.toContain('mermaid-block-toolbar')
       expect(html).not.toContain('mermaid-block-canvas')
-      expect(preview.querySelector('.mermaid-block-canvas')).toHaveStyle({ width: '125%' })
+      expect(preview.querySelector('.mermaid-block-canvas')).toHaveStyle({ width: '1.25px' })
       expect(html).not.toContain('/tools/assets/')
       expect(html).toMatch(/url\("data:[^"]+;base64,[^"]+"\) format\("woff2"\)/)
     } finally {
@@ -738,7 +761,7 @@ describe('MermaidRenderer', () => {
     // 缩放
     const canvas = block.querySelector('.mermaid-block-canvas') as HTMLElement
     ;(block.querySelector('button[aria-label="放大图表"]') as HTMLButtonElement).click()
-    expect(canvas.style.width).toBe('125%')
+    expect(canvas.style.width).toBe('150px')
     expect(block.querySelector('.mermaid-block-zoom-value')?.textContent).toBe('125%')
 
     // 全屏打开
@@ -805,23 +828,21 @@ describe('MermaidRenderer', () => {
     const diagram = await screen.findByRole('img', { name: 'Mermaid 图表预览' })
     const canvas = screen.getByTestId('mermaid-canvas')
 
+    const svg = diagram.querySelector('svg')!
+    expect(canvas.style.width).toMatch(/px$/)
+    const initialWidth = parseFloat(svg.style.width)
     fireEvent.click(screen.getByRole('button', { name: '放大图表' }))
     expect(screen.getByRole('button', { name: '重置图表缩放，当前 125%' })).toBeEnabled()
-    expect(canvas).toHaveStyle({ width: '125%' })
-    expect(diagram).toHaveStyle({ width: '100%' })
-    expect(diagram.style.maxWidth).toBe('60rem')
-
+    expect(parseFloat(svg.style.width)).toBeCloseTo(initialWidth * 1.25)
+    expect(svg.style.maxWidth).toBe('none')
     fireEvent.click(screen.getByRole('button', { name: '重置图表缩放，当前 125%' }))
     expect(screen.getByRole('button', { name: '重置图表缩放，当前 100%' })).toBeDisabled()
-    expect(canvas).toHaveStyle({ width: '100%' })
-    expect(diagram).toHaveStyle({ width: '100%' })
-    expect(diagram.style.maxWidth).toBe('48rem')
+    expect(parseFloat(svg.style.width)).toBeCloseTo(initialWidth)
+    for (let i = 0; i < 16; i++) fireEvent.click(screen.getByRole('button', { name: '放大图表' }))
+    expect(screen.getByRole('button', { name: '重置图表缩放，当前 500%' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '放大图表' })).toBeDisabled()
+    expect(parseFloat(svg.style.width)).toBeCloseTo(initialWidth * 5)
 
-    fireEvent.click(screen.getByRole('button', { name: '缩小图表' }))
-    expect(screen.getByRole('button', { name: '重置图表缩放，当前 75%' })).toBeEnabled()
-    expect(canvas).toHaveStyle({ width: '100%' })
-    expect(diagram).toHaveStyle({ width: '75%' })
-    expect(diagram.style.maxWidth).toBe('36rem')
   })
 
   it('支持按住鼠标拖动超出预览区的图表', async () => {

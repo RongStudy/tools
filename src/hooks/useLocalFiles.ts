@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useToast } from '../components/toastContext'
 import { isFilePickerCancelled, localFileErrorMessage, writeLocalFile, type OpenLocalFile } from '../utils/localFile'
 
-/** 文件句柄仅在当前页面会话中使用，保存成功后更新对应文件的磁盘快照。 */
+/** Track live file bindings and update the disk snapshot after each successful save. */
 export function useLocalFiles() {
   const [files, setFiles] = useState<Record<string, OpenLocalFile>>({})
   const [savingFile, setSavingFile] = useState<OpenLocalFile | null>(null)

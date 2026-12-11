@@ -6,6 +6,10 @@ import { languageEditorOptions } from '../monaco/languageCapabilities'
 import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import { DiffEditor } from '@monaco-editor/react'
+import EditorLoading from '../components/EditorLoading'
+import LocalFileReload from '../components/LocalFileReload'
+import { useLocalFileSources } from '../hooks/useLocalFileSources'
+import type { EditorLoadState } from '../monaco/types'
 import { diffLines } from 'diff'
 import ToolLayout from '../components/ToolLayout'
 import ToolOptions from '../components/ToolOptions'
@@ -40,6 +44,8 @@ type CodeDiffDocument = {
   language: string
   originalFileName: string
   modifiedFileName: string
+  originalSourceId?: string
+  modifiedSourceId?: string
   ignoreWhitespace: boolean
   hideUnchanged: boolean
   showMoves: boolean
@@ -109,7 +115,7 @@ const normalizeCodeDiffDraft = (savedDraft: unknown): CodeDiffDraft => {
     const activeDocumentId = documents.some((document) => document.id === draft.activeDocumentId)
       ? draft.activeDocumentId as string
       : documents[0]?.id
-    if (documents.length && activeDocumentId) return { activeDocumentId, documents }
+    if (documents.length && activeDocumentId) return { activeDocumentId, documents, languageDetectionVersion: 1 }
   }
 
   if (typeof draft.originalCode === 'string'
@@ -121,6 +127,7 @@ const normalizeCodeDiffDraft = (savedDraft: unknown): CodeDiffDraft => {
     && typeof draft.ignoreWhitespace === 'boolean') {
     return {
       activeDocumentId: DEFAULT_CODE_DIFF_DOCUMENT.id,
+      languageDetectionVersion: 1,
       documents: [{
         ...DEFAULT_CODE_DIFF_DOCUMENT,
         originalCode: draft.originalCode,
@@ -137,8 +144,19 @@ const normalizeCodeDiffDraft = (savedDraft: unknown): CodeDiffDraft => {
   return defaultDraft
 }
 
-const CodeDiff = () => {
+const persistDiffDraft = ({ documents, ...draft }: CodeDiffDraft): CodeDiffDraft => ({
+  ...draft, documents: documents.map((document) => ({
+    ...document,
+    originalCode: document.originalFileName ? '' : document.originalCode,
+    modifiedCode: document.modifiedFileName ? '' : document.modifiedCode,
+  })),
+})
+const migrateDiffDraft = (value: unknown) => persistDiffDraft(normalizeCodeDiffDraft(value))
+const sides = ['original', 'modified'] as const
+
+const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   useLocale()
+  const editorFeedback = editorLoad && editorLoad.status !== 'ready' ? <EditorLoading {...editorLoad} /> : null
   const { monacoTheme } = useAppTheme()
   const [{ draft: initialDraft, serialized: initialSnapshot }] = useState(() => readInitialDraft(CODE_DIFF_DRAFT_KEY, normalizeCodeDiffDraft))
   const [documents, setDocuments] = useState(initialDraft.documents)
@@ -191,23 +209,41 @@ const CodeDiff = () => {
 
   useEscapeToClose(isFullscreen, () => setIsFullscreen(false))
 
-  const draft = useMemo(() => ({ activeDocumentId, documents, languageDetectionVersion: 1 }), [activeDocumentId, documents])
+  const sources = documents.flatMap((document) => sides.flatMap((side) => {
+    const name = document[`${side}FileName`]
+    return name ? [{ key: `${document.id}/${side}`, name, content: document[`${side}Code`], sourceId: document[`${side}SourceId`] }] : []
+  }))
+  const fileSources = useLocalFileSources(sources, localTextFileLimits.diff, (source, file, sourceId) => {
+    const side = source.key.endsWith('/original') ? 'original' : 'modified'
+    const documentId = source.key.slice(0, source.key.lastIndexOf('/'))
+    pendingLoads.current.delete(source.key)
+    if ('handle' in file) localFiles.bind(source.key, file)
+    else localFiles.remove(source.key)
+    const updates = { [`${side}Code`]: file.content, [`${side}FileName`]: file.name, [`${side}SourceId`]: sourceId }
+    setDocuments((current) => current.map((document) => document.id === documentId ? { ...document, ...updates } : document))
+    if (selectedDocumentRef.current === documentId) {
+      setEditorCallbacks({})
+      setEditorContent((current) => ({ ...current, [`${side}Code`]: file.content }))
+    }
+  }, localFiles.reportLoadError, localFiles.files, { activeKey: activeDocumentId, savingFile: localFiles.savingFile })
+  const draft = useMemo(() => persistDiffDraft({ activeDocumentId, documents, languageDetectionVersion: 1 }), [activeDocumentId, documents])
   const clearSavedDraft = useDraftPersistence(CODE_DIFF_DRAFT_KEY, draft, draft, {
     initialSnapshot,
+    migrate: migrateDiffDraft,
     restore: (saved) => {
       const next = normalizeCodeDiffDraft(saved)
-      const nextDocuments = new Map(next.documents.map((document) => [document.id, document]))
-      const detachedFiles: string[] = []
-      for (const document of documents) {
-        const incoming = nextDocuments.get(document.id)
-        if (!incoming) discardViewState(document.id)
-        if (incoming?.originalFileName !== document.originalFileName || incoming?.originalCode !== document.originalCode) {
-          detachedFiles.push(`${document.id}/original`)
-        }
-        if (incoming?.modifiedFileName !== document.modifiedFileName || incoming?.modifiedCode !== document.modifiedCode) {
-          detachedFiles.push(`${document.id}/modified`)
-        }
+      const previous = new Map(documents.map((document) => [document.id, document]))
+      const retained = new Set<string>()
+      for (const document of next.documents) for (const side of sides) {
+        const existing = previous.get(document.id)
+        const filename = document[`${side}FileName`]
+        if (!filename || existing?.[`${side}FileName`] !== filename || existing[`${side}SourceId`] !== document[`${side}SourceId`]) continue
+        document[`${side}Code`] = existing[`${side}Code`]
+        retained.add(`${document.id}/${side}`)
       }
+      const nextDocuments = new Map(next.documents.map((document) => [document.id, document]))
+      for (const document of documents) if (!nextDocuments.has(document.id)) discardViewState(document.id)
+      const detachedFiles = Object.keys(localFiles.files).filter((key) => !retained.has(key))
       if (detachedFiles.length) localFiles.remove(...detachedFiles)
       pendingLoads.current.clear()
       // A controlled DiffEditor prop update emits Monaco change events too.
@@ -229,9 +265,8 @@ const CodeDiff = () => {
     pendingLoads.current.delete(key)
     if (opened) localFiles.bind(key, opened)
     else localFiles.remove(key)
-    const updates = type === 'original'
-      ? { originalCode: content, originalFileName: name }
-      : { modifiedCode: content, modifiedFileName: name }
+    const sourceId = fileSources.remember(opened ?? { name, content })
+    const updates = { [`${type}Code`]: content, [`${type}FileName`]: name, [`${type}SourceId`]: sourceId }
     setDocuments((current) => current.map((document) => document.id === documentId ? { ...document, ...updates } : document))
     if (selectedDocumentRef.current === documentId) {
       setEditorContent((current) => type === 'original' ? { ...current, originalCode: content } : { ...current, modifiedCode: content })
@@ -331,6 +366,8 @@ const CodeDiff = () => {
       modifiedCode: '',
       originalFileName: '',
       modifiedFileName: '',
+      originalSourceId: undefined,
+      modifiedSourceId: undefined,
       language: 'auto',
     })
     setEditorContent({
@@ -351,6 +388,8 @@ const CodeDiff = () => {
       modifiedCode: tempCode,
       originalFileName: modifiedFileName,
       modifiedFileName: tempFileName,
+      originalSourceId: activeDocument.modifiedSourceId,
+      modifiedSourceId: activeDocument.originalSourceId,
     })
     setEditorContent({
       originalCode: modifiedCode,
@@ -458,7 +497,7 @@ const CodeDiff = () => {
 
   const renderLanguageTools = () => (
     <div className="diff-language-toolbar">
-      {(['original', 'modified'] as const).map((side) => {
+      {sides.map((side) => {
         const isOriginal = side === 'original'
         const detected = isOriginal ? originalLanguage : modifiedLanguage
         const content = isOriginal ? originalCode : modifiedCode
@@ -467,6 +506,7 @@ const CodeDiff = () => {
         const loadLabel = isOriginal ? t('加载原始文件') : t('加载修改文件')
         const key = activeDocumentId + '/' + side
         const file = localFiles.files[key]
+        const source = sources.find((item) => item.key === key)
         return <div className="diff-side-tools" key={side}>
           <span className="diff-side-identity" role="status" aria-label={label}>
             <strong>{isOriginal ? t('原始') : t('修改')}</strong>
@@ -478,7 +518,8 @@ const CodeDiff = () => {
             <button type="button" className="btn-small" aria-label={loadLabel} onClick={() => void chooseFile(side)}>{t('加载文件')}</button>
             <button type="button" className="btn-small" aria-label={isOriginal ? t('复制原始') : t('复制修改')} onClick={() => copyCode(content, isOriginal ? t('原始') : t('修改后'))} disabled={!content}>{t('复制')}</button>
             <LocalFileSave file={file} content={content}
-              label={isOriginal ? t('保存原始文件') : t('保存修改文件')} disabled={localFiles.savingFile !== null}
+              label={isOriginal ? t('保存原始文件') : t('保存修改文件')}
+              disabled={Boolean(fileSources.busy) || localFiles.savingFile !== null || Boolean(source && fileSources.status(source) === 'missing')}
               saving={localFiles.savingFile === file}
               onSave={() => localFiles.save(key, content)} />
             <EditorLanguageTools binding={languageBindings?.[side]} language={detected} path={modelPath('diff', activeDocument.id, side)} label={label} />
@@ -622,9 +663,14 @@ const CodeDiff = () => {
                 prefix="code-diff"
                 name={document.name}
                 selected={document.id === activeDocumentId}
+                fileActions={sides.flatMap((side) => {
+                  const source = sources.find(({ key }) => key === `${document.id}/${side}`)
+                  return source ? [fileSources.fileTabAction(source, localFiles.savingFile !== null, side === 'original' ? t('原始') : t('修改'))] : []
+                })}
                 onSelect={() => selectDocument(document)}
                 onRename={(name) => setDocuments((current) => current.map((item) => item.id === document.id ? { ...item, name } : item))}
-                onClose={documents.length > 1 ? () => closeDocument(document.id) : undefined}
+                closeDisabled={Boolean(localFiles.savingFile)}
+                onClose={documents.length > 1 ? () => fileSources.requestDiscard(sides.map((side) => `${document.id}/${side}`), () => closeDocument(document.id)) : undefined}
               />
             ))}
           </div>
@@ -644,7 +690,7 @@ const CodeDiff = () => {
           >
             {renderLanguageTools()}
             <div className="diff-editor-body">
-              <DiffEditor
+              {editorFeedback ?? <DiffEditor
                 key={editorKey}
                 className="diff-editor-host"
                 height="100%"
@@ -664,7 +710,7 @@ const CodeDiff = () => {
                   enableSplitViewResizing: true,
                 }}
                 onMount={createEditorMountHandler()}
-              />
+              />}
             </div>
             <div className="diff-status-bars">
               <EditorStatusBar text={originalCode} label={t("原始代码")}>{t("原始")}</EditorStatusBar>
@@ -680,7 +726,7 @@ const CodeDiff = () => {
             {renderLanguageTools()}
             <div className="diff-editor-body">
               {editorKey ? (
-                <DiffEditor
+                editorFeedback ?? <DiffEditor
                   key={editorKey}
                   className="diff-editor-host"
                   height="100%"
@@ -715,6 +761,7 @@ const CodeDiff = () => {
           </div>
         </div>
       )}
+      <LocalFileReload files={fileSources} />
     </ToolLayout>
   )
 }

@@ -5,7 +5,7 @@
     "navTitle": "首页",
     "category": "总览",
     "icon": "home",
-    "iconFile": "home.png",
+    "iconFile": "home.webp",
     "isTool": false
   },
   "json": {
@@ -14,7 +14,7 @@
     "navTitle": "JSON",
     "category": "编码处理",
     "icon": "json",
-    "iconFile": "json.png",
+    "iconFile": "json.webp",
     "monaco": "keep-mounted",
     "homeCard": {
       "order": 1,
@@ -29,7 +29,7 @@
     "navTitle": "便签",
     "category": "编码处理",
     "icon": "note",
-    "iconFile": "note.png",
+    "iconFile": "note.webp",
     "monaco": "keep-mounted",
     "homeCard": {
       "order": 2,
@@ -60,7 +60,7 @@
     "navTitle": "对比",
     "category": "编码处理",
     "icon": "diff",
-    "iconFile": "diff.png",
+    "iconFile": "diff.webp",
     "monaco": "keep-mounted",
     "homeCard": {
       "order": 3,
@@ -75,7 +75,7 @@
     "navTitle": "转码",
     "category": "编码处理",
     "icon": "codec",
-    "iconFile": "codec.png",
+    "iconFile": "codec.webp",
     "homeCard": {
       "order": 4,
       "title": "编解码",
@@ -102,7 +102,7 @@
     "navTitle": "Mermaid / MD",
     "category": "编码处理",
     "icon": "diagram",
-    "iconFile": "diagram.png",
+    "iconFile": "diagram.webp",
     "monaco": "keep-mounted",
     "homeCard": {
       "order": 7,
@@ -117,7 +117,7 @@
     "navTitle": "时间戳",
     "category": "时间工具",
     "icon": "clock",
-    "iconFile": "clock.png",
+    "iconFile": "clock.webp",
     "homeCard": {
       "order": 6,
       "title": "时间戳转换",
@@ -131,7 +131,7 @@
     "navTitle": "正则",
     "category": "编码处理",
     "icon": "regex",
-    "iconFile": "regex.png",
+    "iconFile": "regex.webp",
     "homeCard": {
       "order": 8,
       "title": "正则表达式",
@@ -145,7 +145,7 @@
     "navTitle": "Lottie",
     "category": "多媒体工具",
     "icon": "animation",
-    "iconFile": "lottie.png",
+    "iconFile": "lottie.webp",
     "monaco": "on-demand",
     "homeCard": {
       "order": 9,

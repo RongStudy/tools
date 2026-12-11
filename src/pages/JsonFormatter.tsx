@@ -25,6 +25,7 @@ import { writeTextToClipboard } from '../utils/clipboard'
 import {
   createJsonDocument,
   DEFAULT_JSON_DOCUMENT,
+  jsonDocumentDraft,
   normalizeJsonDocument,
   type JsonDocument,
 } from '../utils/jsonFormatter'
@@ -45,7 +46,6 @@ type JsonFormatterDraft = {
 
 type LegacyJsonFormatterDraft = {
   input: string
-  output: string
   indentSize: number
 }
 
@@ -72,16 +72,19 @@ const normalizeJsonFormatterDraft = (savedDraft: unknown): JsonFormatterDraft =>
     }
   }
 
-  if (typeof draft.input === 'string' && typeof draft.output === 'string' && typeof draft.indentSize === 'number') {
+  if (typeof draft.input === 'string' && typeof draft.indentSize === 'number') {
     return {
       activeDocumentId: DEFAULT_JSON_DOCUMENT.id,
-      documents: [{ ...DEFAULT_JSON_DOCUMENT, input: draft.input, output: draft.output }],
+      documents: [{ ...DEFAULT_JSON_DOCUMENT, input: draft.input }],
       indentSize: draft.indentSize,
     }
   }
 
   return DEFAULT_JSON_FORMATTER_DRAFT
 }
+
+const persistJsonDraft = ({ documents, ...draft }: JsonFormatterDraft) => ({ ...draft, documents: documents.map(jsonDocumentDraft) })
+const migrateJsonDraft = (value: unknown) => persistJsonDraft(normalizeJsonFormatterDraft(value))
 
 const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   useLocale()
@@ -126,27 +129,26 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     setDiagnostics({ path, markers })
   }, [])
 
-  const draft = useMemo(() => ({ activeDocumentId, documents, indentSize }), [activeDocumentId, documents, indentSize])
+  const draft = useMemo(() => persistJsonDraft({ activeDocumentId, documents, indentSize }), [activeDocumentId, documents, indentSize])
   const { process, cancel, reset, busyIds } = useJsonTasks()
-  const resumePreviews = useCallback((saved: JsonFormatterDraft) => {
-    for (const { id, input, output, error } of saved.documents) {
-      if (!input || output || error) continue
-      process(id, input, 'format', saved.indentSize, (result) => {
-        setDocuments((current) => current.map((item) => (
-          item.id === id && item.input === input ? { ...item, ...result } : item
-        )))
-      })
-    }
+  const resumePreview = useCallback(({ id, input, operation }: JsonDocument, indent: number) => {
+    if (!input) return
+    process(id, input, operation, indent, (result) => {
+      setDocuments((current) => current.map((item) => (
+        item.id === id && item.input === input && item.operation === operation ? { ...item, ...result } : item
+      )))
+    })
   }, [process])
 
   useEffect(() => {
-    // A page may have closed while its worker was still running.
-    resumePreviews(initialDraft)
-  }, [initialDraft, resumePreviews])
+    const initial = initialDraft.documents.find(({ id }) => id === initialDraft.activeDocumentId)
+    if (initial) resumePreview(initial, initialDraft.indentSize)
+  }, [initialDraft, resumePreview])
 
   // Processing results can arrive after clearing a saved draft without a new edit.
   const clearSavedDraft = useDraftPersistence(JSON_FORMATTER_DRAFT_KEY, draft, draftRevision, {
     initialSnapshot,
+    migrate: migrateJsonDraft,
     restore: (saved) => {
       const next = normalizeJsonFormatterDraft(saved)
       reset()
@@ -155,7 +157,8 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
       setIndentSize(next.indentSize)
       setShowSchema(false)
       setSaveRequest(null)
-      resumePreviews(next)
+      const active = next.documents.find(({ id }) => id === next.activeDocumentId)
+      if (active) resumePreview(active, next.indentSize)
     },
   })
 
@@ -182,7 +185,7 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     return () => window.cancelAnimationFrame(frameId)
   }, [activeDocumentId, error, fullscreenMode, splitRatio])
 
-  const updateActiveDocument = (updates: Partial<Pick<JsonDocument, 'input' | 'output' | 'error' | 'splitRatio' | 'schema'>>) => {
+  const updateActiveDocument = (updates: Partial<Pick<JsonDocument, 'input' | 'operation' | 'output' | 'error' | 'splitRatio' | 'schema'>>) => {
     setDraftRevision((revision) => revision + 1)
     setDocuments((currentDocuments) => currentDocuments.map((document) => (
       document.id === activeDocumentId ? { ...document, ...updates } : document
@@ -191,7 +194,7 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
 
   const processInput = (text: string, operation: JsonOperation, nextIndentSize = indentSize, debounce = false) => {
     const documentId = activeDocumentId
-    updateActiveDocument({ input: text, output: '', error: '' })
+    updateActiveDocument({ input: text, operation, output: '', error: '' })
     process(documentId, text, operation, nextIndentSize, (result) => {
       setDocuments((current) => current.map((document) => (
         document.id === documentId && document.input === text ? { ...document, ...result } : document
@@ -219,7 +222,14 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   // 清空内容
   const clearAll = () => {
     cancel(activeDocumentId)
-    updateActiveDocument({ input: '', output: '', error: '' })
+    updateActiveDocument({ input: '', operation: 'format', output: '', error: '' })
+  }
+
+  const selectDocument = (document: JsonDocument) => {
+    if (document.id === activeDocumentId) return
+    setDraftRevision((revision) => revision + 1)
+    setActiveDocumentId(document.id)
+    if (!document.output && !document.error && !busyIds.includes(document.id)) resumePreview(document, indentSize)
   }
 
   const addDocument = () => {
@@ -241,7 +251,7 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     const nextActiveDocument = documents[currentIndex + 1] ?? documents[currentIndex - 1]
     setDocuments((currentDocuments) => currentDocuments.filter((document) => document.id !== documentId))
     if (documentId === activeDocumentId) {
-      setActiveDocumentId(nextActiveDocument.id)
+      selectDocument(nextActiveDocument)
     }
   }
 
@@ -302,7 +312,7 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
                 prefix="json-document"
                 name={document.name}
                 selected={document.id === activeDocumentId}
-                onSelect={() => setActiveDocumentId(document.id)}
+                onSelect={() => selectDocument(document)}
                 onRename={(name) => setDocuments((current) => current.map((item) => item.id === document.id ? { ...item, name } : item))}
                 onClose={documents.length > 1 ? () => closeDocument(document.id) : undefined}
               />

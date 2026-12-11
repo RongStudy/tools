@@ -46,6 +46,8 @@ export type ToolDefinition = {
 
 const editorStartup: Partial<Record<ToolId, ToolDefinition['editorStartup']>> = {
   json: 'parallel',
+  scratchPad: 'parallel',
+  codeDiff: 'parallel',
   folderWorkspace: 'on-request',
   lottie: 'on-request',
   mermaid: 'on-request',

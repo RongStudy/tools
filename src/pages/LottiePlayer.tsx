@@ -55,11 +55,6 @@ const LottiePlayer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   const { showToast } = useToast()
   optionsRef.current = { loop, speed }
 
-  const startEditor = editorLoad?.status === 'idle' ? editorLoad.start : undefined
-  useEffect(() => {
-    if (status !== 'loading') startEditor?.()
-  }, [startEditor, status])
-
   useEffect(() => {
     if (!animation || !previewRef.current) return
     let player: AnimationItem | undefined

@@ -1,21 +1,22 @@
 import { t } from '../i18n'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useToast } from '../components/toastContext'
-import { DRAFT_AUTOSAVE_DISABLED_EVENT, DRAFT_SETTINGS_KEY, getDraftSettings, readExpiringStorageSnapshot, removeExpiringStorage, writeExpiringStorageSnapshot } from '../utils/expiringStorage'
+import { DRAFT_AUTOSAVE_DISABLED_EVENT, DRAFT_SETTINGS_KEY, getDraftSettings, readExpiringStorageSnapshot, removeExpiringStorage, rewriteExpiringStorageSnapshot, writeExpiringStorageSnapshot } from '../utils/expiringStorage'
 
 export const readInitialDraft = <T,>(key: string, normalize: (value: unknown) => T) => {
   const snapshot = readExpiringStorageSnapshot<unknown>(key)
   return { draft: normalize(snapshot?.value), serialized: snapshot?.serialized ?? null }
 }
 
-type DraftSync = { initialSnapshot: string | null; restore: (value: unknown) => void }
+type DraftSync = { initialSnapshot: string | null; restore: (value: unknown) => void; migrate?: (value: unknown) => unknown }
 
 /** Debounce local edits and mirror saved drafts across browser tabs. */
 export const useDraftPersistence = <T,>(key: string, value: T, revision: unknown = value, sync?: DraftSync) => {
   const { showToast } = useToast()
   const restoreDraft = sync?.restore
+  const migrate = sync?.migrate
   const [remoteUpdates, setRemoteUpdates] = useState(0)
-  const current = useRef({ value, showToast, revision, remoteUpdates, restore: restoreDraft })
+  const current = useRef({ value, showToast, revision, remoteUpdates, restore: restoreDraft, migrate })
   const lastSnapshot = useRef(sync?.initialSnapshot ?? null)
   const dirty = useRef(false)
   const failed = useRef(false)
@@ -31,7 +32,7 @@ export const useDraftPersistence = <T,>(key: string, value: T, revision: unknown
 
   useLayoutEffect(() => {
     const previous = current.current
-    current.current = { value, showToast, revision, remoteUpdates, restore: restoreDraft }
+    current.current = { value, showToast, revision, remoteUpdates, restore: restoreDraft, migrate }
     if (previous.remoteUpdates !== remoteUpdates) {
       // Derived results for a restored draft should not write back over a newer save.
       skipSaveAtRevision.current = { revision }
@@ -46,9 +47,13 @@ export const useDraftPersistence = <T,>(key: string, value: T, revision: unknown
     skipSaveAtRevision.current = undefined
     dirty.current = true
     timer.current = setTimeout(() => flush.current(), 600)
-  }, [key, value, showToast, revision, remoteUpdates, restoreDraft, cancelSave])
+  }, [key, value, showToast, revision, remoteUpdates, restoreDraft, migrate, cancelSave])
 
   useEffect(() => {
+    const initial = readExpiringStorageSnapshot<unknown>(key)
+    if (initial && initial.serialized === lastSnapshot.current && current.current.migrate) {
+      lastSnapshot.current = rewriteExpiringStorageSnapshot(key, initial.serialized, current.current.migrate(initial.value)) ?? initial.serialized
+    }
     flush.current = () => {
       clearTimeout(timer.current)
       if (!dirty.current) return
@@ -76,7 +81,9 @@ export const useDraftPersistence = <T,>(key: string, value: T, revision: unknown
       }
       if (dirty.current || snapshot.serialized === lastSnapshot.current) return
 
-      lastSnapshot.current = snapshot.serialized
+      lastSnapshot.current = current.current.migrate
+        ? rewriteExpiringStorageSnapshot(key, snapshot.serialized, current.current.migrate(snapshot.value)) ?? snapshot.serialized
+        : snapshot.serialized
       setRemoteUpdates((count) => count + 1)
       restore(snapshot.value)
     }

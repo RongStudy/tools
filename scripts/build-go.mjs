@@ -36,6 +36,7 @@ async function main() {
     if (entry !== '.gitkeep') await rm(path.join(site, entry), { recursive: true, force: true })
   }
   await cp(path.join(root, 'dist/web'), site, { recursive: true })
+  run(process.execPath, [path.join(root, 'scripts/compress-go-assets.mjs')])
   await mkdir(output, { recursive: true })
 
   for (const target of targets) {

@@ -90,6 +90,18 @@
   color: var(--color-primary-hover);
 }
 
+.document-tab-file-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  margin-inline-start: 5px;
+  font-size: 10px;
+  color: var(--color-danger);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tool-layout .document-tab.is-active .document-tab-button { color: var(--color-text); }
 
 .tool-layout .document-tab-close {
@@ -111,6 +123,7 @@
   opacity: 0.5;
   cursor: default;
 }
+.tool-layout .document-tab-reload { margin-right: 2px; font-size: 14px; }
 .tool-layout .document-tab-close:hover:not(:disabled) {
   background: var(--color-surface-raised);
   color: var(--color-text);

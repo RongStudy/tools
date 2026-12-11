@@ -85,7 +85,7 @@ describe('JsonFormatter', () => {
     expect(screen.getByLabelText('output-editor')).toHaveValue('{\n  "id": 9007199254740993\n}')
   })
 
-  it('同步仍在处理的草稿时补齐预览，且不回写接收到的快照', () => {
+  it('同步旧草稿时重新计算预览并清理已存储的派生结果', () => {
     renderJsonFormatter()
     const key = 'dev-tools:json-formatter:draft'
     const snapshot = JSON.stringify({
@@ -97,7 +97,27 @@ describe('JsonFormatter', () => {
     fireEvent(window, Object.assign(new Event('storage'), { key, newValue: snapshot, storageArea: localStorage }))
     expect(screen.getByLabelText('output-editor')).toHaveValue('{\n    "id": 9007199254740993\n}')
     fireEvent(window, new Event('pagehide'))
-    expect(localStorage.getItem(key)).toBe(snapshot)
+    const migrated = JSON.parse(localStorage.getItem(key)!)
+    expect(migrated.expiresAt).toBe(JSON.parse(snapshot).expiresAt)
+    expect(migrated.value.documents[0]).toMatchObject({ input: '{"id":9007199254740993}', operation: 'format' })
+    expect(migrated.value.documents[0]).not.toHaveProperty('output')
+    expect(migrated.value.documents[0]).not.toHaveProperty('error')
+  })
+
+  it('刷新后重新执行保存的压缩操作并按需生成其他标签的输出', () => {
+    const { unmount } = renderJsonFormatter()
+    fireEvent.change(screen.getByLabelText('input-editor'), { target: { value: '{ "first": 1 }' } })
+    fireEvent.click(screen.getByRole('button', { name: '压缩' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建 JSON' }))
+    fireEvent.change(screen.getByLabelText('input-editor'), { target: { value: '{ "second": 2 }' } })
+    unmount()
+    const saved = JSON.parse(localStorage.getItem('dev-tools:json-formatter:draft')!)
+    expect(saved.value.documents[0]).toMatchObject({ input: '{ "first": 1 }', operation: 'compress' })
+    expect(saved.value.documents[0]).not.toHaveProperty('output')
+    renderJsonFormatter()
+    expect(screen.getByLabelText('output-editor')).toHaveValue('{\n  "second": 2\n}')
+    fireEvent.click(screen.getByRole('tab', { name: 'JSON 1' }))
+    expect(screen.getByLabelText('output-editor')).toHaveValue('{"first":1}')
   })
 
   it('Schema 按文档保存，拒绝无效规则并可移除', () => {

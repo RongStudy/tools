@@ -1,7 +1,7 @@
 import Editor from '@monaco-editor/react'
 import EditorLoading from '../components/EditorLoading'
 import type { EditorLoadState } from '../monaco/types'
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { useMatch } from 'react-router'
 import DirectoryTree from '../components/DirectoryTree'
 import DocumentTab from '../components/DocumentTab'
@@ -18,10 +18,12 @@ import { t, useLocale } from '../i18n'
 import { languageEditorOptions } from '../monaco/languageCapabilities'
 import { useAppTheme } from '../themeContext'
 import { downloadFile } from '../utils/downloadFile'
-import { canPickDirectory, checkWorkspaceFileSize, directoryErrorMessage, findWorkspaceFile, importDirectory, isDirectoryPermissionError, pickDirectory, readWorkspaceFile, type DirectoryEntry, type DirectoryWorkspace, type WorkspaceText } from '../utils/localDirectory'
-import { isFilePickerCancelled, writeLocalFile } from '../utils/localFile'
+import { canPickDirectory, checkWorkspaceFileSize, directoryErrorMessage, findWorkspaceFile, importDirectory, isDirectoryPermissionError, pickDirectory, readWorkspaceFile, workspaceFromHandle, type DirectoryEntry, type DirectoryHandle, type DirectoryWorkspace, type WorkspaceText } from '../utils/localDirectory'
+import { fileBytesMatch, isFilePickerCancelled, localSourceStatus, localSourceStatusLabel, writeLocalFile, type LocalSourceStatus } from '../utils/localFile'
+import { forgetLocalHandle, readLocalHandle, storeLocalHandle } from '../utils/localFileHandles'
 import { detectLanguageFromFileName } from '../utils/languageDetection'
 import { editorLanguages } from '../monaco/editorLanguages'
+import { getDraftSettings, readExpiringStorage, removeExpiringStorage, writeExpiringStorage } from '../utils/expiringStorage'
 import './FolderWorkspace.css'
 import '../styles/markdownPreview.css'
 import '../styles/common.css'
@@ -34,8 +36,18 @@ type FileTab = WorkspaceText & {
   modelId: number
   baseline: string
   downloaded?: boolean
+  status?: LocalSourceStatus | 'snapshot-absent'
 }
-type Session = { id: number; workspace: DirectoryWorkspace }
+type Session = { id: number; workspace: DirectoryWorkspace; restore?: WorkspaceTabs }
+type WorkspaceTabs = { paths: string[]; active: string; name: string }
+const workspaceStorageKey = 'dev-tools:folder-workspace:tabs'
+const workspaceHandleKey = 'folder-workspace:directory'
+
+function readWorkspaceTabs(): WorkspaceTabs | undefined {
+  const saved = readExpiringStorage<WorkspaceTabs>(workspaceStorageKey)
+  if (Array.isArray(saved?.paths) && saved.paths.every((path) => typeof path === 'string') && typeof saved.active === 'string' && typeof saved.name === 'string') return saved
+}
+
 type Confirm = { kind: 'tab' | 'reload'; path: string } | { kind: 'workspace'; replacement?: DirectoryWorkspace }
 const dirty = (file: FileTab) => file.content !== file.baseline
 const editorPanelId = 'folder-workspace-editor'
@@ -152,6 +164,10 @@ export default function FolderWorkspace({ editorLoad }: { editorLoad?: EditorLoa
   const [session, setSession] = useState<Session>()
   const [candidate, setCandidate] = useState<DirectoryWorkspace>()
   const [choosing, setChoosing] = useState(false)
+  const [savedHandle, setSavedHandle] = useState<DirectoryHandle>()
+  const [savedTabs, setSavedTabs] = useState(readWorkspaceTabs)
+  const currentTabs = useRef<WorkspaceTabs>(undefined)
+  const rememberTabs = useCallback((value: WorkspaceTabs) => { currentTabs.current = value }, [])
   const sequence = useRef(0)
   const picker = useRef<HTMLInputElement | null>(null)
   const launcher = useRef<HTMLButtonElement>(null)
@@ -159,10 +175,34 @@ export default function FolderWorkspace({ editorLoad }: { editorLoad?: EditorLoa
   const { showToast } = useToast()
 
   useEffect(() => () => { pickerRequest.current = undefined }, [])
+  useEffect(() => {
+    if (!savedTabs || !canPickDirectory()) return
+    let disposed = false
+    void (async () => {
+      const handle = await readLocalHandle<DirectoryHandle>(workspaceHandleKey)
+      if (!handle || disposed) return
+      setSavedHandle(handle)
+      try {
+        if (handle.queryPermission && await handle.queryPermission({ mode: 'readwrite' }) !== 'granted') return
+        if (!disposed && sequence.current === 0 && !pickerRequest.current) {
+          setSession({ id: ++sequence.current, workspace: workspaceFromHandle(handle), restore: savedTabs })
+        }
+      } catch { /* The user can reauthorize from the launcher. */ }
+    })()
+    return () => { disposed = true }
+  }, [savedTabs])
 
-  function changeSession(workspace?: DirectoryWorkspace) {
+  function changeSession(workspace?: DirectoryWorkspace, verifiedTabs?: WorkspaceTabs) {
     setCandidate(undefined)
-    setSession(workspace ? { id: ++sequence.current, workspace } : undefined)
+    const previous = session ? currentTabs.current : savedTabs
+    const sameHandle = Boolean(workspace?.handle && workspace.handle === savedHandle)
+    const restore = verifiedTabs ?? (previous?.name === workspace?.name && (!workspace?.handle || sameHandle) ? previous : undefined)
+    setSavedTabs(undefined)
+    setSavedHandle(undefined)
+    setSession(workspace ? { id: ++sequence.current, workspace, restore } : undefined)
+    if (workspace?.handle && getDraftSettings().enabled) void storeLocalHandle(workspaceHandleKey, workspace.handle)
+    else void forgetLocalHandle(workspaceHandleKey)
+    if (!workspace) removeExpiringStorage(workspaceStorageKey)
     if (!workspace) requestAnimationFrame(() => launcher.current?.focus())
   }
 
@@ -183,7 +223,11 @@ export default function FolderWorkspace({ editorLoad }: { editorLoad?: EditorLoa
     setChoosing(true)
     try {
       const workspace = await pickDirectory()
-      if (pickerRequest.current === request) select(workspace)
+      const same = !session && workspace.handle && savedHandle && await workspace.handle.isSameEntry?.(savedHandle).catch(() => false)
+      if (pickerRequest.current === request) {
+        if (same) changeSession(workspace, savedTabs)
+        else select(workspace)
+      }
     } catch (error) {
       if (pickerRequest.current === request && !isFilePickerCancelled(error)) {
         showToast(directoryErrorMessage(error, 'load'), 'error')
@@ -194,6 +238,17 @@ export default function FolderWorkspace({ editorLoad }: { editorLoad?: EditorLoa
         setChoosing(false)
       }
     }
+  }
+
+  async function reconnectFolder() {
+    if (!savedHandle?.requestPermission || choosing) return
+    setChoosing(true)
+    try {
+      if (await savedHandle.requestPermission({ mode: 'readwrite' }) === 'granted') changeSession(workspaceFromHandle(savedHandle))
+      else showToast(t('目录访问未获授权，请重新授权或打开文件夹'), 'error')
+    } catch (error) {
+      showToast(directoryErrorMessage(error, 'load'), 'error')
+    } finally { setChoosing(false) }
   }
 
   function onImport(event: ChangeEvent<HTMLInputElement>) {
@@ -209,13 +264,16 @@ export default function FolderWorkspace({ editorLoad }: { editorLoad?: EditorLoa
       <input ref={(input) => { picker.current = input; input?.setAttribute('webkitdirectory', '') }}
         aria-label={t('选择本地文件夹')} type="file" hidden onChange={onImport} />
       {session ? <WorkspaceEditor key={session.id} session={session} candidate={candidate} isRouteActive={isRouteActive} editorLoad={editorLoad}
-        choosing={choosing} openFolder={openFolder} onCancelSwitch={() => setCandidate(undefined)} changeSession={changeSession} />
+        choosing={choosing} openFolder={openFolder} onCancelSwitch={() => setCandidate(undefined)} changeSession={changeSession} rememberTabs={rememberTabs} />
         : <ToolLayout title={t('文件夹工作区')} className="folder-workspace">
           <div className="editor-panel folder-workspace-panel">
             <div className="folder-workspace-empty folder-workspace-start">
               <button ref={launcher} type="button" className="btn btn-primary"
                 aria-disabled={choosing} onClick={openFolder}>{t('打开文件夹')}</button>
-              <small>{t('浏览和编辑本地文件。刷新页面后需重新打开文件夹。')}</small>
+              {savedHandle?.requestPermission && <button type="button" className="btn btn-secondary" disabled={choosing}
+                onClick={() => { void reconnectFolder() }}>{t('重新授权')}</button>}
+              {savedTabs?.paths.length ? <small>{t('重新打开文件夹以恢复文件标签。')}</small>
+                : <small>{t('浏览和编辑本地文件。')}</small>}
             </div>
           </div>
         </ToolLayout>}
@@ -232,10 +290,11 @@ type EditorProps = {
   openFolder: () => void
   onCancelSwitch: () => void
   changeSession: (workspace?: DirectoryWorkspace) => void
+  rememberTabs: (tabs: WorkspaceTabs) => void
 }
 
-function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosing, openFolder, onCancelSwitch, changeSession }: EditorProps) {
-  const { workspace, id } = session
+function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosing, openFolder, onCancelSwitch, changeSession, rememberTabs }: EditorProps) {
+  const { workspace, id, restore } = session
   const [tabs, setTabs] = useState<FileTab[]>([])
   const tabsRef = useRef(tabs)
   const [path, setPath] = useState('')
@@ -244,6 +303,7 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
   const [treeHidden, setTreeHidden] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [loadingPath, setLoadingPath] = useState<string>()
+  const [restoring, setRestoring] = useState(Boolean(restore))
   const [busy, setBusy] = useState<string>()
   const operation = useRef(false)
   const [error, setError] = useState('')
@@ -251,6 +311,7 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
   const [confirmation, setConfirmation] = useState<Confirm>()
   const openRequest = useRef<symbol>(undefined)
   const nextModel = useRef(0)
+  const closedWhileRestoring = useRef(new Set<string>())
   const mounted = useRef(true)
   const treeToggle = useRef<HTMLButtonElement>(null)
   const activeTabRef = useRef<HTMLDivElement>(null)
@@ -317,9 +378,93 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
     setError(directoryErrorMessage(error, action))
   }
 
+  useEffect(() => {
+    if (!restore) return
+    let disposed = false
+    void (async () => {
+      const reopened: FileTab[] = []
+      for (const path of new Set(restore.paths)) {
+        try {
+          const entry = await findWorkspaceFile(workspace, path)
+          if (entry) {
+            const text = await readWorkspaceFile(entry)
+            reopened.push({ ...text, entry, language: 'auto', modelId: ++nextModel.current, baseline: text.content })
+            continue
+          }
+          // A newly imported snapshot only contains files the user selected.
+          if (!workspace.handle) {
+            const name = path.split('/').at(-1) ?? path
+            const entry: FileEntry = { kind: 'file', name, path, getFile: async () => { throw new Error('Snapshot entry unavailable') } }
+            reopened.push({ entry, status: 'snapshot-absent', content: '', baseline: '', hasBom: false, language: 'auto', modelId: ++nextModel.current })
+            continue
+          }
+          throw new DOMException('File is missing', 'NotFoundError')
+        } catch (error) {
+          const status = localSourceStatus(error)
+          const name = path.split('/').at(-1) ?? path
+          const entry: FileEntry = { kind: 'file', name, path, getFile: async () => { throw error } }
+          reopened.push({ entry, status: status ?? 'reselect', content: '', baseline: '', hasBom: false, language: 'auto', modelId: ++nextModel.current })
+        }
+      }
+      if (disposed) return
+      const existing = tabsRef.current
+      const available = reopened.filter((file) => !closedWhileRestoring.current.has(file.entry.path))
+      tabsRef.current = [...available.filter((file) => !existing.some((tab) => tab.entry.path === file.entry.path)), ...existing]
+      setTabs(tabsRef.current)
+      setPath((current) => current || (available.some((file) => file.entry.path === restore.active) ? restore.active : available[0]?.entry.path ?? ''))
+      setRestoring(false)
+    })()
+    return () => { disposed = true }
+  }, [restore, workspace])
+
+  const savedPaths = JSON.stringify(tabs.map((tab) => tab.entry.path))
+  useEffect(() => {
+    if (restoring) return
+    const value = { paths: JSON.parse(savedPaths) as string[], active: path, name: workspace.name }
+    rememberTabs(value)
+    if (getDraftSettings().enabled) writeExpiringStorage(workspaceStorageKey, value)
+  }, [restoring, savedPaths, path, workspace.name, rememberTabs])
+
+  useEffect(() => {
+    if (!workspace.handle || !isRouteActive) return
+    let disposed = false
+    let checking = false
+    let pendingCheck = false
+    const check = async () => {
+      if (document.visibilityState === 'hidden' || operation.current) return
+      if (checking) { pendingCheck = true; return }
+      checking = true
+      for (const tab of tabsRef.current) {
+        if (disposed || operation.current) break
+        if (!tab.disk) continue
+        const checkFile = async (): Promise<LocalSourceStatus | undefined> => {
+          try { return await fileBytesMatch(await tab.entry.getFile(), tab.disk!) ? undefined : 'changed' }
+          catch (error) { return localSourceStatus(error) }
+        }
+        const status = await checkFile()
+        if (disposed || operation.current) break
+        const latest = tabsRef.current.find((file) => file.entry.path === tab.entry.path)
+        if (!latest || latest.disk !== tab.disk || latest.status === status) continue
+        tabsRef.current = tabsRef.current.map((file) => file === latest ? { ...file, status } : file)
+        setTabs(tabsRef.current)
+      }
+      checking = false
+      if (pendingCheck && !disposed) { pendingCheck = false; void check() }
+    }
+    void check()
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      disposed = true
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [workspace, path, refresh, isRouteActive])
+
   async function openFile(target: FileEntry | PreviewNavigation) {
     const navigation = 'kind' in target ? undefined : target
     const filePath = target.path
+    closedWhileRestoring.current.delete(filePath)
     const request = Symbol()
     openRequest.current = request
     setError('')
@@ -397,6 +542,7 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
   }
 
   function removeTab(filePath: string) {
+    closedWhileRestoring.current.add(filePath)
     const current = tabsRef.current
     const index = current.findIndex((tab) => tab.entry.path === filePath)
     updateTabs((tabs) => tabs.filter((tab) => tab.entry.path !== filePath))
@@ -433,7 +579,8 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
   }
 
   async function save(tab: FileTab) {
-    if (!tab.disk || !dirty(tab)) return true
+    if (!dirty(tab)) return true
+    if (!tab.disk || tab.status === 'missing') return false
     try {
       checkWorkspaceFileSize(tab.entry.name, new Blob([tab.hasBom ? '\ufeff' : '', tab.content]).size)
       const disk = await writeLocalFile(tab.disk, tab.content)
@@ -441,7 +588,11 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
       updateTab(tab.entry.path, (latest) => ({ ...latest, disk, baseline: disk.content }))
       return tabsRef.current.find((latest) => latest.entry.path === tab.entry.path)?.content === disk.content
     } catch (error) {
-      if (mounted.current) report(error, 'save')
+      if (mounted.current) {
+        const status = localSourceStatus(error)
+        if (status) updateTab(tab.entry.path, (latest) => ({ ...latest, status }))
+        report(error, 'save')
+      }
       return false
     }
   }
@@ -482,15 +633,21 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
     setBusy(tab.entry.path)
     setError('')
     try {
-      const text = await readWorkspaceFile(tab.entry)
+      const entry = tab.disk && tab.status !== 'missing' ? tab.entry : await findWorkspaceFile(workspace, tab.entry.path)
+      if (!entry) throw new DOMException('File is missing', 'NotFoundError')
+      const text = await readWorkspaceFile(entry)
       if (!mounted.current) return
       if (tabsRef.current.find((latest) => latest.entry.path === tab.entry.path)?.content !== tab.content) return
       // Replace the model so discarded text is not retained in the undo stack.
       const modelId = ++nextModel.current
-      updateTab(tab.entry.path, (latest) => ({ ...latest, ...text, modelId, baseline: text.content }))
+      updateTab(tab.entry.path, (latest) => ({ ...latest, ...text, entry, status: undefined, modelId, baseline: text.content }))
       cancel()
     } catch (error) {
-      if (mounted.current) report(error, 'load')
+      if (mounted.current) {
+        const status = localSourceStatus(error)
+        if (status) updateTab(tab.entry.path, (latest) => ({ ...latest, status }))
+        report(error, 'load')
+      }
     } finally {
       operation.current = false
       if (mounted.current) setBusy(undefined)
@@ -524,13 +681,19 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
     setRefresh((number) => number + 1)
   }
 
+  function requestReload(tab: FileTab) {
+    if (dirty(tab)) { setError(''); setConfirmation({ kind: 'reload', path: tab.entry.path }) }
+    else void reload(tab)
+  }
+
   const affected = pending?.kind === 'workspace' ? dirtyTabs
     : pending ? tabs.filter((tab) => tab.entry.path === pending.path) : []
   const modalVisible = pending && (!candidate || affected.length > 0)
   const modeHint = workspace.handle ? t('可保存到原文件') : t('目录快照 · 下载副本')
   const fileStatus = busy ? t('正在处理 {value0}…', { value0: busy })
     : loadingPath ? t('正在读取 {value0}…', { value0: loadingPath })
-    : active && !active.disk ? dirty(active) ? t('未保存') : active.downloaded ? t('已发起副本下载') : modeHint : ''
+    : active?.status === 'snapshot-absent' ? t('此文件不在导入的文件夹快照中')
+    : localSourceStatusLabel(active?.status) ?? (active && !active.disk ? dirty(active) ? t('未保存') : active.downloaded ? t('已发起副本下载') : modeHint : '')
 
   const workspaceActions = <>
     <button type="button" className="btn btn-secondary btn-small" disabled={Boolean(busy) || choosing} onClick={(event) => { event.currentTarget.focus(); openFolder() }}>
@@ -553,7 +716,7 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
           <div className="panel-actions folder-workspace-actions">
             {active && <>
               <LocalFileSave file={active.disk} label={t('保存到原文件')} content={active.content}
-                saving={busy === path} disabled={Boolean(busy) || choosing} onSave={() => { void saveFiles([active]) }} />
+                saving={busy === path} disabled={Boolean(busy) || choosing || active.status === 'missing'} onSave={() => { void saveFiles([active]) }} />
               <button type="button" className="btn-small" disabled={Boolean(busy)} onClick={() => download(active)}>{t('下载副本')}</button>
             </>}
             <button type="button" className="btn-small btn-fullscreen" onClick={() => setFullscreen(!fullscreen)}>
@@ -577,6 +740,8 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
                   id={tabId(tab.entry.path)} panelId={editorPanelId}
                   detail={(names.get(tab.entry.name) ?? 0) > 1 ? tab.entry.path.slice(0, -tab.entry.name.length) || './' : undefined}
                   prefix="folder-workspace" dirty={dirty(tab)} selected={tab.entry.path === path} onSelect={() => selectTab(tab.entry.path)}
+                  fileActions={[{ label: `${t(workspace.handle ? '重新加载文件' : '重新导入文件夹')} · ${tab.entry.path}`, status: tab.status === 'snapshot-absent' ? t('此文件不在导入的文件夹快照中') : localSourceStatusLabel(tab.status),
+                    disabled: Boolean(busy) || choosing, onClick: () => workspace.handle ? requestReload(tab) : openFolder() }]}
                   closeDisabled={Boolean(busy) || choosing} onClose={() => closeTab(tab)} />)}
               </div>}
             </div>
@@ -603,8 +768,7 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
               </div>}
               {active?.disk && <button type="button" className="btn-small" disabled={Boolean(busy)} onClick={(event) => {
                 event.currentTarget.focus()
-                if (dirty(active)) { setError(''); setConfirmation({ kind: 'reload', path }) }
-                else void reload(active)
+                requestReload(active)
               }}>{t('重新加载文件')}</button>}
               {permissionLost && workspace.handle?.requestPermission && <button type="button" className="btn-small"
                 disabled={Boolean(busy)} onClick={() => { void reauthorize() }}>{t('重新授权')}</button>}
@@ -640,9 +804,9 @@ function WorkspaceEditor({ session, isRouteActive, editorLoad, candidate, choosi
         <ul className="folder-confirm-files">
           {affected.map((tab) => <li key={tab.entry.path}>
             <span title={tab.entry.path}>{tab.entry.path}</span>
-            {!tab.disk && <button type="button" className="btn-small"
+            {(!tab.disk || pending.kind === 'reload' || tab.status === 'missing') && <button type="button" className="btn-small"
               aria-label={t('下载副本 · {value0}', { value0: tab.entry.path })}
-              onClick={() => download(tab, pending)}>{t('下载副本')}</button>}
+              onClick={() => download(tab, pending.kind === 'reload' ? undefined : pending)}>{t('下载副本')}</button>}
           </li>)}
         </ul>
         {error && <p className="save-file-error" role="alert">{error}</p>}

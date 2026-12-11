@@ -5,6 +5,10 @@ import { useDetectedLanguages } from '../hooks/useDetectedLanguages'
 import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
 import { useMemo, useState, useCallback, useEffect, useRef, type ChangeEvent, type KeyboardEvent } from 'react'
 import Editor from '@monaco-editor/react'
+import EditorLoading from '../components/EditorLoading'
+import LocalFileReload from '../components/LocalFileReload'
+import { useLocalFileSources } from '../hooks/useLocalFileSources'
+import type { EditorLoadState } from '../monaco/types'
 import EditorLanguageTools, { type EditorLanguageBinding } from '../components/EditorLanguageTools'
 import { languageEditorOptions } from '../monaco/languageCapabilities'
 import { modelPath, useMonacoModels } from '../hooks/useMonacoModels'
@@ -36,6 +40,7 @@ type ScratchPane = {
   content: string
   language: string
   fileName?: string
+  sourceId?: string
 }
 
 type ScratchDocument = {
@@ -163,7 +168,15 @@ const normalizeScratchPadDraft = (savedDraft: unknown): ScratchPadDraft => {
   return defaultDraft
 }
 
-const ScratchPad = () => {
+const persistScratchDraft = ({ documents, ...draft }: ScratchPadDraft): ScratchPadDraft => ({
+  ...draft,
+  documents: documents.map((document) => ({
+    ...document, panes: document.panes.map((pane) => pane.fileName ? { ...pane, content: '' } : pane),
+  })),
+})
+const migrateScratchDraft = (value: unknown) => persistScratchDraft(normalizeScratchPadDraft(value))
+
+const ScratchPad = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   useLocale()
   const { monacoTheme } = useAppTheme()
   const [{ draft: initialDraft, serialized: initialSnapshot }] = useState(() => readInitialDraft(SCRATCH_PAD_DRAFT_KEY, normalizeScratchPadDraft))
@@ -197,19 +210,38 @@ const ScratchPad = () => {
   const selectedPane = panes[selectedPaneIndex]
   const selectedFile = localFiles.files[selectedPane.id]
   const hasUnsavedFile = (pane: ScratchPane) => {
-    const file = localFiles.files[pane.id]
-    return file !== undefined && file.content !== pane.content
+    return Boolean(pane.fileName && fileSources.isDirty({ key: pane.id, name: pane.fileName, content: pane.content, sourceId: pane.sourceId }))
   }
   const isSavingPane = (pane: ScratchPane) => localFiles.savingFile !== null && localFiles.savingFile === localFiles.files[pane.id]
   const { showToast } = useToast()
 
-  const draft = useMemo(() => ({ activeDocumentId, documents, fontSize }), [activeDocumentId, documents, fontSize])
+  const sources = documents.flatMap(({ panes }) => panes.flatMap(({ id, content, fileName, sourceId }) => (
+    fileName ? [{ key: id, name: fileName, content, sourceId }] : []
+  )))
+  const fileSources = useLocalFileSources(sources, localTextFileLimits.scratch, (source, file, sourceId) => {
+    if ('handle' in file) localFiles.bind(source.key, file)
+    else localFiles.remove(source.key)
+    setDocuments((current) => current.map((document) => ({ ...document, panes: document.panes.map((pane) => (
+      pane.id === source.key ? { ...pane, fileName: file.name, content: file.content, sourceId } : pane
+    )) })))
+  }, localFiles.reportLoadError, localFiles.files, { activeKey: activeDocumentId, savingFile: localFiles.savingFile })
+  const selectedSource = sources.find(({ key }) => key === selectedPane.id)
+  const selectedMissing = selectedSource && fileSources.status(selectedSource) === 'missing'
+  const draft = useMemo(() => persistScratchDraft({ activeDocumentId, documents, fontSize }), [activeDocumentId, documents, fontSize])
   const clearSavedDraft = useDraftPersistence(SCRATCH_PAD_DRAFT_KEY, draft, draft, {
     initialSnapshot,
+    migrate: migrateScratchDraft,
     restore: (saved) => {
       const next = normalizeScratchPadDraft(saved)
-      const paneIds = new Set(next.documents.flatMap(({ panes }) => panes.map(({ id }) => id)))
-      const removedFiles = Object.keys(localFiles.files).filter((id) => !paneIds.has(id))
+      const previousPanes = new Map(documents.flatMap(({ panes }) => panes.map((pane) => [pane.id, pane])))
+      const retained = new Set<string>()
+      for (const document of next.documents) document.panes = document.panes.map((pane) => {
+        const previous = previousPanes.get(pane.id)
+        if (!previous?.fileName || previous.fileName !== pane.fileName || previous.sourceId !== pane.sourceId) return pane
+        retained.add(pane.id)
+        return { ...pane, content: previous.content }
+      })
+      const removedFiles = Object.keys(localFiles.files).filter((id) => !retained.has(id))
       if (removedFiles.length) localFiles.remove(...removedFiles)
       pendingLoads.current.clear()
       setDocuments(next.documents)
@@ -295,7 +327,7 @@ const ScratchPad = () => {
   }
 
   const addFileDocument = (name: string, content: string, opened?: OpenLocalFile) => {
-    const pane = { ...createPane(content), fileName: name }
+    const pane = { ...createPane(content), fileName: name, sourceId: fileSources.remember(opened ?? { name, content }) }
     const document: ScratchDocument = {
       id: `scratch-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       name,
@@ -418,8 +450,10 @@ const ScratchPad = () => {
     event.preventDefault()
     event.stopPropagation()
     if (event.repeat) return
-    if (localFiles.files[pane.id]) void localFiles.save(pane.id, pane.content)
-    else downloadPane(pane, index)
+    const source = sources.find(({ key }) => key === pane.id)
+    if (localFiles.files[pane.id]) {
+      if (!fileSources.busy && (!source || fileSources.status(source) !== 'missing')) void localFiles.save(pane.id, pane.content)
+    } else downloadPane(pane, index)
   }
 
   const totalChars = panes.reduce((sum, pane) => sum + pane.content.length, 0)
@@ -466,7 +500,7 @@ const ScratchPad = () => {
       <button type="button" onClick={chooseFile} className="btn-small" title={t("加载本地文件")}>
         {t("加载文件")}</button>
       <LocalFileSave file={selectedFile} content={selectedPane.content} label={t("保存到原文件")}
-        saving={isSavingPane(selectedPane)} disabled={localFiles.savingFile !== null}
+        saving={isSavingPane(selectedPane)} disabled={Boolean(fileSources.busy) || localFiles.savingFile !== null || Boolean(selectedMissing)}
         onSave={() => localFiles.save(selectedPane.id, selectedPane.content)} />
       <button
         type="button"
@@ -506,6 +540,10 @@ const ScratchPad = () => {
                   selected={document.id === activeDocumentId}
                   dirty={document.panes.some(hasUnsavedFile)}
                   closeDisabled={document.panes.some(isSavingPane)}
+                  fileActions={document.panes.flatMap((pane) => {
+                    const source = sources.find(({ key }) => key === pane.id)
+                    return source ? [fileSources.fileTabAction(source, isSavingPane(pane))] : []
+                  })}
                   onSelect={() => setActiveDocumentId(document.id)}
                   onRename={(name) => setDocuments((current) => current.map((item) => item.id === document.id ? { ...item, name } : item))}
                   onClose={documents.length > 1 ? () => closeDocument(document.id) : undefined}
@@ -580,7 +618,7 @@ const ScratchPad = () => {
                 )}
               </div>
               <div className="scratch-pane-editor">
-                <Editor
+                {editorLoad && editorLoad.status !== 'ready' ? <EditorLoading {...editorLoad} /> : <Editor
                   height="100%"
                   path={modelPath('scratch', activeDocument.id, pane.id)}
                   keepCurrentModel
@@ -602,7 +640,7 @@ const ScratchPad = () => {
                     scrollBeyondLastLine: false,
                     ariaLabel: t("临时文本栏 {value0}", { value0: index + 1 }),
                   }}
-                />
+                />}
               </div>
               <EditorStatusBar text={pane.content} label={t("临时文本栏 {value0}", { value0: index + 1 })}>
                 {pane.fileName && !localFiles.files[pane.id] && <span role="status" title={t("未连接原文件，可下载副本")}>{t("未连接原文件，可下载副本")}</span>}
@@ -611,6 +649,7 @@ const ScratchPad = () => {
           ))}
         </div>
       </div>
+      <LocalFileReload files={fileSources} />
       {saveRequest && <SaveFileDialog {...saveRequest} onClose={() => setSaveRequest(null)} />}
       {closeRequest && <WorkspaceConfirm title={t('有未保存的文件')}
         description={t('关闭将丢弃尚未写回原文件的修改。')} onCancel={() => setCloseRequest(undefined)} busy={false}>

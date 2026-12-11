@@ -1,6 +1,8 @@
 import { t, useLocale } from '../i18n'
 import EditorStatusBar from '../components/EditorStatusBar'
 import EditorLoading from '../components/EditorLoading'
+import LocalFileReload from '../components/LocalFileReload'
+import { useLocalFileSources } from '../hooks/useLocalFileSources'
 import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
 import {
   useEffect,
@@ -8,11 +10,9 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type ChangeEvent,
   type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
 } from 'react'
 import Editor from '@monaco-editor/react'
 import type { editor as MonacoEditorNamespace } from 'monaco-editor'
@@ -35,15 +35,14 @@ import { useAppTheme } from '../themeContext'
 import { downloadMarkdownHtml, downloadMermaidPng, downloadMermaidSvg } from '../utils/mermaidExport'
 import { getDroppedFileHandle, LocalFileError, localTextFileLimits, openLocalFile, readLocalFile, readLocalTextFile, supportsFileWriteback, type LoadedTextFile, type OpenLocalFile } from '../utils/localFile'
 import { DEFAULT_MARKDOWN_CODE } from '../utils/markdownExample'
+import { downloadFile } from '../utils/downloadFile'
+import { attachDragPan, attachZoomable, DIAGRAM_ZOOM_MIN as MIN_ZOOM, DIAGRAM_ZOOM_MAX as MAX_ZOOM, DIAGRAM_ZOOM_STEP as ZOOM_STEP } from '../utils/mermaidBlockViewer'
 import type { MarkdownLayout } from '../utils/markdownRenderer'
 import './MermaidRenderer.css'
 import '../styles/markdownPreview.css'
 
 const MERMAID_DRAFT_KEY = 'dev-tools:mermaid-renderer:draft'
 const MERMAID_SPLIT_RATIO_KEY = 'dev-tools:mermaid-renderer:split-ratio'
-const MIN_ZOOM = 50
-const MAX_ZOOM = 200
-const ZOOM_STEP = 25
 const SUPPORTED_TEXT_EXTENSIONS = ['.md', '.markdown', '.mmd', '.mermaid', '.txt']
 const createDocumentId = () => `mermaid-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
@@ -54,6 +53,7 @@ type MermaidDocument = {
   mode: RenderMode
   markdownLayout: MarkdownLayout
   sourceName: string
+  sourceId?: string
   zoom: number
 }
 
@@ -78,14 +78,6 @@ const LAYOUT_OPTIONS: Array<{ value: MarkdownLayout; label: string; title: strin
   { value: 'full', label: '铺满', title: '内容从左侧铺满显示' },
   { value: 'centered', label: '居中', title: '内容居中显示（限制最大宽度）' },
 ]
-
-type PreviewDrag = {
-  pointerId: number
-  startX: number
-  startY: number
-  scrollLeft: number
-  scrollTop: number
-}
 
 export const DEFAULT_MERMAID_CODE = `flowchart LR
   A[Enter Mermaid code] --> B{Valid syntax?}
@@ -134,6 +126,11 @@ const normalizeMermaidDraft = (saved: unknown): MermaidDraft => {
   }
 }
 
+const persistMermaidDraft = ({ documents, ...draft }: MermaidDraft): MermaidDraft => ({
+  ...draft, documents: documents.map((document) => document.sourceName ? { ...document, code: '' } : document),
+})
+const migrateMermaidDraft = (value: unknown) => persistMermaidDraft(normalizeMermaidDraft(value))
+
 const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   const locale = useLocale()
   const { theme, monacoTheme } = useAppTheme()
@@ -163,14 +160,15 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     clearPreview: resetPreview,
   } = useMermaidPreview({ documentId: activeDocument.id, code, mode, theme, locale })
   const startEditor = editorLoad?.status === 'idle' ? editorLoad.start : undefined
-  const canStartEditor = !code.trim() || !inputFormat || isRendering || Boolean(svg || html || error)
+  const canStartEditor = !code.trim() || !inputFormat || Boolean(svg || html || error)
   useEffect(() => {
     if (canStartEditor) startEditor?.()
   }, [canStartEditor, startEditor])
   const [isExporting, setIsExporting] = useState(false)
-  const [isDragging, setIsDragging] = useState(false)
   const [splitRatio, setSplitRatio] = usePersistentSplitRatio(MERMAID_SPLIT_RATIO_KEY)
-  const previewDragRef = useRef<PreviewDrag | null>(null)
+  const previewBodyRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLDivElement>(null)
+  const zoomView = useRef<ReturnType<typeof attachZoomable>>(undefined)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const fileReadSequenceRef = useRef(0)
   const workspaceRef = useRef<HTMLDivElement>(null)
@@ -200,13 +198,37 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     }] : [])
   }, [activeDocumentId, error, loadFailed, activeFormat, code, editorState])
 
-  const draft = useMemo(() => ({ activeDocumentId, documents }), [activeDocumentId, documents])
+  const sources = documents.flatMap(({ id, sourceName, code, sourceId }) => (
+    sourceName ? [{ key: id, name: sourceName, content: code, sourceId }] : []
+  ))
+  const fileSources = useLocalFileSources(sources, localTextFileLimits.markdown, (source, file, sourceId) => {
+    if ('handle' in file) localFiles.bind(source.key, file)
+    else localFiles.remove(source.key)
+    if (source.key === activeDocumentId) clearPreview()
+    setDocuments((current) => current.map((document) => document.id === source.key
+      ? { ...document, sourceName: file.name, code: file.content, sourceId } : document))
+  }, localFiles.reportLoadError, localFiles.files, { activeKey: activeDocumentId, savingFile: localFiles.savingFile, validate: (file) => {
+    if (!acceptsFile(file.name)) return false
+    if (!file.content.includes('\0')) return true
+    showToast(t('读取文件失败：{value0}', { value0: file.name }), 'error')
+    return false
+  } })
+  const activeSource = sources.find(({ key }) => key === activeDocumentId)
+  const activeMissing = activeSource && fileSources.status(activeSource) === 'missing'
+  const draft = useMemo(() => persistMermaidDraft({ activeDocumentId, documents }), [activeDocumentId, documents])
   const clearSavedDraft = useDraftPersistence(MERMAID_DRAFT_KEY, draft, documents, {
     initialSnapshot,
+    migrate: migrateMermaidDraft,
     restore: (saved) => {
       const next = normalizeMermaidDraft(saved)
-      const documentIds = new Set(next.documents.map(({ id }) => id))
-      const removedFiles = Object.keys(localFiles.files).filter((id) => !documentIds.has(id))
+      const retained = new Set<string>()
+      next.documents = next.documents.map((document) => {
+        const previous = documents.find(({ id }) => id === document.id)
+        if (!previous?.sourceName || previous.sourceName !== document.sourceName || previous.sourceId !== document.sourceId) return document
+        retained.add(document.id)
+        return { ...document, code: previous.code }
+      })
+      const removedFiles = Object.keys(localFiles.files).filter((id) => !retained.has(id))
       if (removedFiles.length) localFiles.remove(...removedFiles)
       const nextActive = next.documents.find(({ id }) => id === next.activeDocumentId)
       if (nextActive?.id !== activeDocumentId || nextActive.code !== code || nextActive.mode !== mode) {
@@ -247,8 +269,6 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
 
   const clearPreview = () => {
     resetPreview()
-    previewDragRef.current = null
-    setIsDragging(false)
   }
 
   const selectDocument = (id: string) => {
@@ -262,7 +282,8 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   const appendDocument = (name: string, file?: LoadedTextFile | OpenLocalFile) => {
     const id = createDocumentId()
     if (file && 'handle' in file) localFiles.bind(id, file)
-    setDocuments((current) => [...current, { ...EMPTY_DOCUMENT, id, name, code: file?.content ?? '', sourceName: file?.name ?? '' }])
+    const sourceId = file && fileSources.remember(file)
+    setDocuments((current) => [...current, { ...EMPTY_DOCUMENT, id, name, code: file?.content ?? '', sourceName: file?.name ?? '', sourceId }])
     focusActiveTabRef.current = true
     selectDocument(id)
   }
@@ -411,40 +432,26 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     if (file) void loadTextFile(file, Array.from(event.dataTransfer.items ?? []).find(({ kind }) => kind === 'file'))
   }
 
-  const startPreviewDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!svg || event.button !== 0 || (event.pointerType === 'touch')) return
-
-    previewDragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      scrollLeft: event.currentTarget.scrollLeft,
-      scrollTop: event.currentTarget.scrollTop,
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current
+    const body = previewBodyRef.current
+    const diagram = canvas?.querySelector('svg')
+    if (!svg || !canvas || !body || !diagram) return
+    const view = attachZoomable(canvas, diagram)
+    zoomView.current = view
+    const detachDrag = attachDragPan(body)
+    return () => {
+      detachDrag()
+      view.dispose()
+      canvas.style.removeProperty('width')
+      canvas.style.removeProperty('height')
+      zoomView.current = undefined
     }
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-    setIsDragging(true)
-    event.preventDefault()
-  }
+  }, [svg, activeDocumentId, isFullscreen])
 
-  const movePreview = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = previewDragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-
-    event.currentTarget.scrollLeft = drag.scrollLeft + drag.startX - event.clientX
-    event.currentTarget.scrollTop = drag.scrollTop + drag.startY - event.clientY
-    event.preventDefault()
-  }
-
-  const stopPreviewDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = previewDragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-
-    previewDragRef.current = null
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-    setIsDragging(false)
-  }
+  useLayoutEffect(() => {
+    zoomView.current?.setZoom(zoom)
+  }, [svg, activeDocumentId, isFullscreen, zoom])
 
   const exportPreview = async (format: 'svg' | 'png' | 'html') => {
     const previewElement = markdownPreviewRef.current
@@ -508,7 +515,9 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
         <div className="mermaid-document-tabs document-tabs">
           <div className="mermaid-tab-strip">
             <div ref={tabListRef} className="document-tab-list" role="tablist" aria-label={t("Mermaid / Markdown 文档")} onKeyDown={navigateTabs}>
-              {documents.map(({ id, name, sourceName }) => (
+              {documents.map(({ id, name, sourceName }) => {
+                const source = sources.find(({ key }) => key === id)
+                return (
                 <DocumentTab
                   key={id}
                   prefix="mermaid-document"
@@ -516,9 +525,12 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
                   selected={id === activeDocumentId}
                   onSelect={() => selectDocument(id)}
                   onRename={(name) => updateDocument(id, { name })}
-                  onClose={documents.length > 1 || sourceName ? () => closeDocument(id) : undefined}
+                  fileActions={source && [fileSources.fileTabAction(source, localFiles.savingFile !== null)]}
+                  closeDisabled={Boolean(localFiles.savingFile)}
+                  onClose={documents.length > 1 || sourceName ? () => fileSources.requestDiscard([id], () => closeDocument(id)) : undefined}
                 />
-              ))}
+                )
+              })}
             </div>
             <button type="button" className="btn-small document-tab-add" onClick={addDocument}>
               {t("新建文档")}
@@ -527,7 +539,7 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
           {activeFile && (
             <div className="mermaid-file-actions">
               <LocalFileSave file={activeFile} content={code} label={t("保存到原文件")}
-                saving={localFiles.savingFile === activeFile} disabled={localFiles.savingFile !== null}
+                saving={localFiles.savingFile === activeFile} disabled={Boolean(fileSources.busy) || localFiles.savingFile !== null || Boolean(activeMissing)}
                 onSave={() => localFiles.save(activeDocument.id, code)} />
             </div>
           )}
@@ -538,7 +550,7 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
         className={`mermaid-workspace ${isFullscreen ? 'preview-is-fullscreen' : ''}`}
         style={getSplitPaneGridStyle(splitRatio)}
       >
-        {!isFullscreen && (
+      {!isFullscreen && (
           <div
             className={`editor-panel mermaid-code-panel${isFileDragging ? ' is-file-dragging' : ''}`}
             onDragOver={onFileDragOver}
@@ -560,6 +572,7 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
                 />
                 <button type="button" className="btn-small" onClick={() => void chooseFile()}>
                   {t("加载文件")}</button>
+                {sourceName && <button type="button" className="btn-small" onClick={() => downloadFile(code, sourceName, 'text/plain;charset=utf-8')}>{t('下载副本')}</button>}
                 <button type="button" className="btn-small" onClick={resetExample}>{t("示例")}</button>
                 <button type="button" className="btn-small" onClick={clearCode} disabled={!code}>{t('清空')}</button>
               </div>
@@ -681,19 +694,16 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
           </div>
           <div
             key={activeDocumentId}
-            className={`mermaid-preview-body ${svg ? 'has-diagram' : ''} ${isDragging ? 'is-dragging' : ''}`}
+            ref={previewBodyRef}
+            className={`mermaid-preview-body ${svg ? 'has-diagram' : ''}`}
+            tabIndex={svg ? 0 : undefined}
+            aria-label={svg ? t('图表预览，可按住鼠标左键拖动') : undefined}
             data-testid="mermaid-preview-body"
-            onPointerDown={startPreviewDrag}
-            onPointerMove={movePreview}
-            onPointerUp={stopPreviewDrag}
-            onPointerCancel={stopPreviewDrag}
-            onLostPointerCapture={stopPreviewDrag}
-            onDragStart={(event) => event.preventDefault()}
           >
             <div
               className={`mermaid-canvas ${activeFormat === 'markdown' ? 'has-markdown' : ''}`}
               data-testid="mermaid-canvas"
-              style={svg ? { width: `${Math.max(100, zoom)}%` } : undefined}
+              ref={canvasRef}
             >
               {error ? (
                 <div className="mermaid-error" role="alert">
@@ -719,10 +729,6 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
                     className="mermaid-diagram"
                     role="img"
                     aria-label={t("Mermaid 图表预览")}
-                    style={{
-                      width: `${Math.min(100, zoom)}%`,
-                      maxWidth: `${48 * zoom / 100}rem`,
-                    } as CSSProperties}
                     dangerouslySetInnerHTML={{ __html: svg }}
                   />
                 ) : (
@@ -742,6 +748,7 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
           </div>
         </div>
       </div>
+      <LocalFileReload files={fileSources} />
     </ToolLayout>
   )
 }

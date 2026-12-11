@@ -196,7 +196,9 @@
 
 .mermaid-block-body {
   overflow: auto;
+  max-height: 65vh;
   cursor: grab;
+  user-select: none;
 }
 
 .mermaid-block-body.is-dragging {
@@ -266,6 +268,7 @@
   padding: 1.25rem;
   overflow: auto;
   cursor: grab;
+  user-select: none;
 }
 
 .mermaid-block-overlay-body.is-dragging {
@@ -287,4 +290,9 @@
   max-width: 100%;
   height: auto;
   margin: 0 auto;
+}
+
+:is(.mermaid-block-body, .mermaid-block-overlay-body):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
 }
