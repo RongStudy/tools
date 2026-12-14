@@ -8,6 +8,36 @@ const source = 'flowchart TD\n  A[Start] --> B[Inspect diagram details]\n  B -->
 const longChart = source + Array.from({ length: 10 }, (_, i) => '\n  ' + (i ? 'N' + (i - 1) : 'C') + ' --> N' + i).join('')
 const markdown = '# Diagram\n\n```mermaid\n' + longChart + '\n```\n\nAfter the diagram'
 
+async function checkMarkdownScroll(page) {
+  const text = Array.from({ length: 40 }, (_, i) => 'Paragraph ' + i).join('\n\n')
+  const image = '<img alt="TallPhoto" width="100" height="4200" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">'
+  await page.getByLabel('Choose a Markdown or Mermaid file').setInputFiles({
+    name: 'scroll.md', mimeType: 'text/markdown', buffer: Buffer.from([text, markdown, text, image, text].join('\n\n')),
+  })
+  await page.locator('.markdown-preview img').waitFor()
+  await page.locator('.mermaid-block.rendered svg').waitFor()
+  const preview = page.locator('.mermaid-preview-body')
+  const editor = page.locator('.mermaid-code-panel .monaco-editor').first()
+  for (const [selector, source] of [['.mermaid-block', 'flowchart'], ['img', 'TallPhoto']]) {
+    const block = preview.locator(selector)
+    await block.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await editor.locator('.view-line').filter({ hasText: source }).first().waitFor()
+    const before = await preview.evaluate((el) => el.scrollTop)
+    await editor.hover()
+    await page.mouse.wheel(0, 60)
+    await page.waitForFunction((top) => document.querySelector('.mermaid-preview-body').scrollTop > top, before)
+    const rect = await block.boundingBox()
+    const view = await preview.boundingBox()
+    assert.ok(rect.y < view.y && rect.y + rect.height > view.y + view.height, 'small wheel steps stay inside tall blocks')
+  }
+  await page.getByRole('button', { name: 'Preview options' }).click()
+  await page.getByText('Sync scrolling', { exact: true }).click()
+  await page.keyboard.press('Escape')
+  await preview.evaluate((el) => { el.scrollTop = 0 })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.ok(await editor.locator('.view-line').filter({ hasText: 'TallPhoto' }).first().isVisible())
+}
+
 async function inspect(svg) {
   return svg.evaluate((element) => {
     const rect = element.getBoundingClientRect()
@@ -122,6 +152,7 @@ test('Mermaid SVG zoom and direct mouse panning across standalone, Markdown and 
   }
 
   await page.setViewportSize({ width: 1280, height: 900 })
+  await checkMarkdownScroll(page)
   await page.goto(base + 'folder-workspace/')
   await page.evaluate(() => { window.showDirectoryPicker = undefined })
   const file = {

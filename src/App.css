@@ -73,7 +73,7 @@
   --dock-scale: 1;
   --dock-offset: 0px;
   position: relative;
-  flex: 0 0 76px;
+  flex: 0 0 64px;
   width: 64px;
   display: flex;
   align-items: center;

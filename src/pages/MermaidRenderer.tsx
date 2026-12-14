@@ -38,6 +38,7 @@ import { DEFAULT_MARKDOWN_CODE } from '../utils/markdownExample'
 import { downloadFile } from '../utils/downloadFile'
 import { attachDragPan, attachZoomable, DIAGRAM_ZOOM_MIN as MIN_ZOOM, DIAGRAM_ZOOM_MAX as MAX_ZOOM, DIAGRAM_ZOOM_STEP as ZOOM_STEP } from '../utils/mermaidBlockViewer'
 import type { MarkdownLayout } from '../utils/markdownRenderer'
+import { syncMarkdownScroll } from '../utils/markdownScroll'
 import './MermaidRenderer.css'
 import '../styles/markdownPreview.css'
 
@@ -156,9 +157,10 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     canExportDiagram,
     canExportHtml,
     markdownPreviewRef,
+    markdownRevision,
     renderContent,
     clearPreview: resetPreview,
-  } = useMermaidPreview({ documentId: activeDocument.id, code, mode, theme, locale })
+  } = useMermaidPreview({ documentId: activeDocument.id, code, mode, theme, locale }, true)
   const startEditor = editorLoad?.status === 'idle' ? editorLoad.start : undefined
   const canStartEditor = !code.trim() || !inputFormat || Boolean(svg || html || error)
   useEffect(() => {
@@ -173,6 +175,7 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   const fileReadSequenceRef = useRef(0)
   const workspaceRef = useRef<HTMLDivElement>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [syncScroll, setSyncScroll] = useState(true)
   const [isFileDragging, setIsFileDragging] = useState(false)
   const { showToast } = useToast()
   const [editorState, setEditorState] = useState<{
@@ -181,6 +184,14 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   } | null>(null)
   const renderContentRef = useRef(renderContent)
   useLayoutEffect(() => { renderContentRef.current = renderContent }, [renderContent])
+
+  useLayoutEffect(() => {
+    const editor = editorState?.editor
+    const body = previewBodyRef.current
+    const content = markdownPreviewRef.current
+    if (!syncScroll || isFullscreen || !markdownRevision || !editor?.onDidScrollChange || !body || !content) return
+    return syncMarkdownScroll(editor, body, content)
+  }, [editorState, markdownPreviewRef, markdownRevision, syncScroll, isFullscreen])
 
   useEffect(() => {
     const monaco = editorState?.monaco
@@ -502,6 +513,7 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
                 <DocumentTab
                   key={id}
                   prefix="mermaid-document"
+                  compact
                   name={name}
                   selected={id === activeDocumentId}
                   onSelect={() => selectDocument(id)}
@@ -514,6 +526,9 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
               })}
             </div>
             <button type="button" className="btn-small document-tab-add" onClick={addDocument}>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                <path d="M8 3v10M3 8h10" />
+              </svg>
               {t("新建文档")}
             </button>
           </div>
@@ -657,6 +672,11 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
                       </button>
                     ))}
                   </div>
+                  <label className="toggle-switch">
+                    <input type="checkbox" checked={syncScroll} onChange={(event) => setSyncScroll(event.target.checked)} />
+                    <span className="toggle-slider" />
+                    <span className="toggle-label">{t('同步滚动')}</span>
+                  </label>
                   </ToolOptions>
                 <button type="button" className="btn-small" onClick={() => void exportPreview('html')} disabled={!canExportHtml || isExporting}>HTML</button>
                 </div>
@@ -677,6 +697,7 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
             key={activeDocumentId}
             ref={previewBodyRef}
             className={`mermaid-preview-body ${svg ? 'has-diagram' : ''}`}
+            style={syncScroll && markdownRevision && !isFullscreen ? { overflowAnchor: 'none' } : undefined}
             tabIndex={svg ? 0 : undefined}
             aria-label={svg ? t('图表预览，可按住鼠标左键拖动') : undefined}
             data-testid="mermaid-preview-body"

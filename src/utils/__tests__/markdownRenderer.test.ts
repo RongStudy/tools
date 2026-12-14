@@ -6,6 +6,20 @@ import {
 import { DEFAULT_MARKDOWN_CODE } from '../markdownExample'
 
 describe('renderMarkdown', () => {
+  it('按顶层块记录源码行，保留空行、隐藏注释、跨块引用和图表围栏的位置', () => {
+    const source = [
+      '# Title', '', '<!-- hidden', '-->', '', '[link][id]', '',
+      '```mermaid', 'flowchart TD', ' A --> B', '```', '', '![tall](photo.png)', '', '[id]: /doc',
+    ].join('\r\n')
+    const preview = document.createElement('div')
+    preview.innerHTML = renderMarkdown(source, true).html
+    expect(Array.from(preview.children, (block) => block.getAttribute('data-md-lines')))
+      .toEqual(['1:1', '6:6', '8:11', '13:13'])
+    expect(preview.querySelector('a')).toHaveAttribute('href', '/doc')
+    expect(preview.querySelector('.mermaid-block')).toHaveAttribute('data-md-lines', '8:11')
+    expect(renderMarkdown(source).html).not.toContain('data-md-lines')
+  })
+
   it('渲染标题与列表', () => {
     const { html } = renderMarkdown('# 标题\n\n- 一\n- 二')
     expect(html).toContain('<h1')

@@ -40,7 +40,7 @@ type RenderState = {
 
 const EMPTY_STATE: RenderState = { format: null, preview: null, error: null, request: null, rendering: false }
 
-export const useMermaidPreview = ({ documentId, code, mode, theme, locale }: PreviewRequest) => {
+export const useMermaidPreview = ({ documentId, code, mode, theme, locale }: PreviewRequest, withSourceLines = false) => {
   const request = useMemo(() => ({ documentId, code, mode, theme, locale }), [documentId, code, mode, theme, locale])
   const inputFormat = useMemo(() => mode === 'auto' ? detectFormat(code) : mode, [code, mode])
   const [state, setState] = useState(EMPTY_STATE)
@@ -94,7 +94,7 @@ export const useMermaidPreview = ({ documentId, code, mode, theme, locale }: Pre
           throw new RendererLoadError(cause)
         })
         if (signal.aborted) return
-        const preview: Preview = { ...input, format, ...renderMarkdown(source), inlineToken: Symbol() }
+        const preview: Preview = { ...input, format, ...renderMarkdown(source, withSourceLines), inlineToken: Symbol() }
         setState({ format, preview, error: null, request, rendering: false })
       }
     } catch (error) {
@@ -108,7 +108,7 @@ export const useMermaidPreview = ({ documentId, code, mode, theme, locale }: Pre
         })
       }
     }
-  }, [cancelRender, inputFormat, request])
+  }, [cancelRender, inputFormat, request, withSourceLines])
 
   useLayoutEffect(() => {
     scheduledRender.current = window.setTimeout(() => void renderContent(), hasRendered.current ? RENDER_DELAY_MS : 0)
@@ -176,6 +176,7 @@ export const useMermaidPreview = ({ documentId, code, mode, theme, locale }: Pre
 
   return {
     inputFormat, activeFormat, svg, html,
+    markdownRevision: isCurrent ? markdownPreview?.inlineToken : undefined,
     error: failure?.message ?? '',
     loadFailed: failure?.loadFailed ?? false,
     isRendering, canExportDiagram, canExportHtml, markdownPreviewRef, renderContent, clearPreview,

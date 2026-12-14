@@ -140,7 +140,7 @@ Phones show the unsupported-device notice at any viewport width. Tablets enter t
 ## Left Dock (Workspace `>= 901px`)
 - **Fixed Width**: `84px`. Hovering never expands the rail or shifts the workspace.
 - **Slots**: Start with Home, followed by the scrollable tool list. Keep Search (`Cmd/Ctrl+K`) and Settings pinned at the bottom with an `8px` gap. Reserve symmetrical scrollbar space so icons stay vertically aligned.
-- **Magnification**: Each tool link sits in a fixed `64px × 76px` slot with a `40px` icon surface. Fine-pointer movement magnifies nearby icon surfaces up to `1.45×` (max `6px` vertical displacement) with spring physics. Disable magnification on touch devices or when `prefers-reduced-motion: reduce` is active.
+- **Magnification**: Each tool link sits in a fixed `64px × 64px` slot with a `40px` icon surface. Fine-pointer movement magnifies nearby icon surfaces up to `1.45×` (max `6px` vertical displacement) with spring physics. Disable magnification on touch devices or when `prefers-reduced-motion: reduce` is active.
 - **Tooltips**: Render tool-name tooltips outside the scrolling rail. Offset tooltips horizontally past the maximum `1.45×` magnified icon boundary so they never overlap hovered icons.
 - **Active State**: Lavender icon surface + distinct side indicator pill in both themes. Ensure SVG/image tool icons adapt cleanly to light surfaces.
 

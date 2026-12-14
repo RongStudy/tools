@@ -66,6 +66,7 @@ export const downloadMermaidPng = async (svg: string, theme: AppTheme) => {
 
 export const downloadMarkdownHtml = async (previewElement: HTMLDivElement, layout: MarkdownLayout, locale: Locale) => {
   const preview = previewElement.cloneNode(true) as HTMLDivElement
+  for (const block of preview.querySelectorAll('[data-md-lines]')) block.removeAttribute('data-md-lines')
   for (const block of preview.querySelectorAll('.mermaid-block.rendered')) {
     const svg = block.querySelector('svg')
     if (!svg) continue

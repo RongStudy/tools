@@ -16,6 +16,52 @@
   min-width: 0;
 }
 
+.mermaid-tab-strip .document-tab {
+  max-width: min(280px, 100%);
+  border-radius: 6px 6px 0 0;
+}
+
+.mermaid-tab-strip .document-tab.is-active {
+  border-color: transparent;
+  box-shadow: inset 0 -2px var(--color-primary);
+}
+
+.mermaid-tab-strip .document-tab-button {
+  padding-inline: 12px 8px;
+  font-weight: 500;
+}
+
+.mermaid-tab-strip .document-tab-extension {
+  flex: none;
+  color: var(--color-muted);
+}
+
+.mermaid-tab-strip .document-tab-close {
+  position: relative;
+  border-radius: 6px;
+}
+
+.mermaid-tab-strip .document-tab-reload:is([data-status="changed"], [data-status="missing"], [data-status="permission"])::after {
+  content: "";
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+.mermaid-tab-strip .document-tab-reload[data-status="missing"]::after {
+  background: var(--color-danger);
+}
+
+.mermaid-tab-strip .document-tab-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .mermaid-file-actions {
   display: flex;
   align-items: center;

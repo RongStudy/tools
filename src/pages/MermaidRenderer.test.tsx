@@ -4,7 +4,8 @@ import type { EditorProps } from '@monaco-editor/react'
 import { ToastProvider } from '../components/Toast'
 import { ThemeProvider } from '../theme'
 import { useAppTheme } from '../themeContext'
-import { memoryLocalFile } from '../test/localFileMock'
+import { deferred, memoryLocalFile } from '../test/localFileMock'
+import * as localFileHandles from '../utils/localFileHandles'
 import { writeExpiringStorage } from '../utils/expiringStorage'
 import { RendererLoadError } from '../utils/mermaidRenderer'
 import MermaidRenderer, { DEFAULT_MERMAID_CODE } from './MermaidRenderer'
@@ -294,7 +295,12 @@ describe('MermaidRenderer', () => {
     expect(snapshot).not.toContain('Imported body')
     render(<ToastProvider><MermaidRenderer /></ToastProvider>)
     expect(screen.getByLabelText('内容编辑器')).toHaveValue('')
-    fireEvent.click(await screen.findByRole('button', { name: '重新选择文件 · source.md' }))
+    const reselect = await screen.findByRole('button', { name: '重新选择文件 · source.md' })
+    const tab = screen.getByRole('tab', { name: 'source.md' })
+    expect(tab).toHaveTextContent(/^source\.md$/)
+    expect(tab).toHaveAttribute('aria-description', '需要重新选择文件')
+    expect(reselect.title).toContain('需要重新选择文件')
+    fireEvent.click(reselect)
     fireEvent.change(screen.getByLabelText('重新选择文件'), { target: { files: [new File(['bad'], 'wrong.png')] } })
     await screen.findByRole('button', { name: '关闭通知：请选择 Markdown、Mermaid 或文本文件' })
     expect(screen.getByLabelText('内容编辑器')).toHaveValue('')
@@ -316,6 +322,31 @@ describe('MermaidRenderer', () => {
     await waitFor(() => expect(screen.getByLabelText('内容编辑器')).toHaveValue(source))
     expect(screen.getByRole('tab', { name: '时序.mmd' })).toHaveAttribute('aria-selected', 'true')
     await waitFor(() => expect(mermaidRenderMock).toHaveBeenLastCalledWith(expect.any(String), source))
+  })
+
+  it('恢复文件期间点击重载会等待已保存的句柄，之后可直接读取磁盘更新', async () => {
+    const disk = memoryLocalFile('notes.md', '# 原文')
+    const saved = deferred<typeof disk.handle>()
+    const read = vi.spyOn(localFileHandles, 'readLocalHandle').mockReturnValue(saved.promise)
+    const picker = vi.fn(async () => [disk.handle])
+    vi.stubGlobal('showOpenFilePicker', picker)
+    writeExpiringStorage('dev-tools:mermaid-renderer:draft', {
+      activeDocumentId: 'doc',
+      documents: [{ id: 'doc', sourceId: 'saved', name: 'notes.md', sourceName: 'notes.md', code: '', mode: 'auto', markdownLayout: 'full', zoom: 100 }],
+    })
+    try {
+      render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+      const reload = screen.getByRole('button', { name: '重新加载文件 · notes.md' })
+      fireEvent.click(reload)
+      await act(async () => { saved.resolve(disk.handle) })
+      await waitFor(() => expect(screen.getByLabelText('内容编辑器')).toHaveValue('# 原文'))
+      disk.setDisk('# 外部更新')
+      fireEvent.click(reload)
+      await waitFor(() => expect(screen.getByLabelText('内容编辑器')).toHaveValue('# 外部更新'))
+      expect(picker).not.toHaveBeenCalled()
+    } finally {
+      read.mockRestore()
+    }
   })
 
   it('加载可写文件后能保存到原文件，并可关闭最后一个文件标签', async () => {

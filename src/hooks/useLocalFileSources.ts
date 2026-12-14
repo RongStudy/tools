@@ -150,14 +150,19 @@ export function useLocalFileSources(
       let loaded: LoadedTextFile | OpenLocalFile
       let sourceId = source.sourceId
       const live = latest.current.files[source.key]
-      // Call requestPermission before awaiting anything for a live handle. A restored
-      // handle can be queried asynchronously, with the file picker as a fallback.
-      const handle = live?.handle ?? handles.current.get(identity(source))
+      const key = identity(source)
+      let handle: LocalFileHandle | undefined = live?.handle ?? handles.current.get(key)
+      // A click can beat the background IndexedDB lookup when reopening a draft.
+      if (!picked && !handle && sourceId && !checked.current.has(key)) {
+        handle = await readLocalHandle<LocalFileHandle>(sourceId)
+        if (!mounted.current || currentSource(source)?.content !== source.content) return
+        if (handle) handles.current.set(key, handle)
+      }
       if (picked) {
         loaded = { name: picked.name, content: await readLocalTextFile(picked, limit) }
         sourceId = undefined
-      } else if (handle && statuses[identity(source)] !== 'missing') {
-        if (handle.requestPermission && statuses[identity(source)] === 'permission' && await handle.requestPermission({ mode: 'read' }) !== 'granted') {
+      } else if (handle && statuses[key] !== 'missing') {
+        if (handle.requestPermission && (!live || statuses[key] === 'permission') && await handle.requestPermission({ mode: 'read' }) !== 'granted') {
           reportStatus(source, 'permission')
           return
         }
@@ -211,6 +216,7 @@ export function useLocalFileSources(
     const action = currentStatus === 'reselect' || currentStatus === 'missing' ? t('重新选择文件') : currentStatus === 'permission' ? t('重新授权') : t('重新加载文件')
     return {
       label: [action, side, source.name].filter(Boolean).join(' · '),
+      statusCode: currentStatus,
       status: localSourceStatusLabel(currentStatus),
       disabled: disabled || Boolean(busy) || Boolean(latest.current.options.savingFile),
       onClick: () => requestReload(source),

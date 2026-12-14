@@ -7,7 +7,7 @@ import { t } from '../i18n'
  * - highlight.js：围栏代码块语法高亮
  * - DOMPurify：渲染结果消毒后再注入 DOM
  */
-import { Marked, Renderer } from 'marked'
+import { Marked, Parser, Renderer } from 'marked'
 import markedKatex from 'marked-katex-extension'
 import hljs from 'highlight.js/lib/common'
 import DOMPurify from 'dompurify'
@@ -79,8 +79,23 @@ markdown.use({
   }],
 })
 
+// Lex the entire document first so references still work across blocks. Mark the
+// outer element only, keeping lists, tables, code fences and math intact.
+const renderWithSourceLines = (source: string, renderer: Renderer) => {
+  const parser = new Parser({ ...markdown.defaults, renderer })
+  let line = 1
+  return markdown.lexer(source).map((token) => {
+    const start = line
+    line += token.raw.match(/\n/g)?.length ?? 0
+    const html = parser.parse([token])
+    if (!html) return ''
+    const end = line - (token.raw.match(/\n+$/)?.[0].length ?? 0)
+    return html.replace(/^(\s*<[a-z][\w-]*)(?=[\s/>])/i, `$1 data-md-lines="${start}:${end}"`)
+  }).join('')
+}
+
 /** 返回已消毒的 HTML，以及本次预览中占位容器对应的 Mermaid 源码。 */
-export const renderMarkdown = (source: string): MarkdownRenderResult => {
+export const renderMarkdown = (source: string, withSourceLines = false): MarkdownRenderResult => {
   const renderId = ++markdownRenderId
   const mermaidBlockSources = new Map<string, string>()
   const renderer = new Renderer()
@@ -103,7 +118,9 @@ export const renderMarkdown = (source: string): MarkdownRenderResult => {
     return `<pre><code class="hljs">${escapeHtml(text)}</code></pre>`
   }
 
-  const rawHtml = markdown.parse(source, { async: false, renderer })
+  const rawHtml = withSourceLines
+    ? renderWithSourceLines(source, renderer)
+    : markdown.parse(source, { async: false, renderer })
   return {
     html: DOMPurify.sanitize(rawHtml, { USE_PROFILES: { html: true } }),
     mermaidBlockSources,
