@@ -70,6 +70,7 @@
     }
   },
   "urlCodec": {
+    "keywords": ["MD5", "SHA-256", "SHA256"],
     "path": "/url-codec",
     "title": "编解码",
     "navTitle": "转码",

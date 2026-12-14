@@ -7,7 +7,6 @@ import {
   type RefObject,
 } from 'react'
 import {
-  clampSplitRatio,
   DEFAULT_SPLIT_RATIO,
   MAX_SPLIT_RATIO,
   MIN_SPLIT_RATIO,
@@ -21,6 +20,9 @@ type SplitPaneDividerProps = {
   ratio: number
   onRatioChange: (ratio: number) => void
   label?: string
+  minRatio?: number
+  maxRatio?: number
+  resetRatio?: number
 }
 
 const SplitPaneDivider = ({
@@ -28,11 +30,15 @@ const SplitPaneDivider = ({
   ratio,
   onRatioChange,
   label = t("调整两侧宽度"),
+  minRatio = MIN_SPLIT_RATIO,
+  maxRatio = MAX_SPLIT_RATIO,
+  resetRatio = DEFAULT_SPLIT_RATIO,
 }: SplitPaneDividerProps) => {
   useLocale()
   const activePointerIdRef = useRef<number | null>(null)
   const [isDragging, setIsDragging] = useState(false)
 
+  const updateRatio = (value: number) => onRatioChange(Math.max(minRatio, Math.min(maxRatio, value)))
   const updateRatioFromPointer = (clientX: number) => {
     const container = containerRef.current
     if (!container) return
@@ -41,7 +47,7 @@ const SplitPaneDivider = ({
     if (bounds.width <= 0) return
 
     const nextRatio = ((clientX - bounds.left) / bounds.width) * 100
-    onRatioChange(clampSplitRatio(nextRatio))
+    updateRatio(nextRatio)
   }
 
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -76,12 +82,12 @@ const SplitPaneDivider = ({
 
     if (event.key === 'ArrowLeft') nextRatio -= SPLIT_KEYBOARD_STEP
     else if (event.key === 'ArrowRight') nextRatio += SPLIT_KEYBOARD_STEP
-    else if (event.key === 'Home') nextRatio = MIN_SPLIT_RATIO
-    else if (event.key === 'End') nextRatio = MAX_SPLIT_RATIO
+    else if (event.key === 'Home') nextRatio = minRatio
+    else if (event.key === 'End') nextRatio = maxRatio
     else return
 
     event.preventDefault()
-    onRatioChange(clampSplitRatio(nextRatio))
+    updateRatio(nextRatio)
   }
 
   return (
@@ -90,8 +96,8 @@ const SplitPaneDivider = ({
       role="separator"
       aria-label={label}
       aria-orientation="vertical"
-      aria-valuemin={MIN_SPLIT_RATIO}
-      aria-valuemax={MAX_SPLIT_RATIO}
+      aria-valuemin={Math.round(minRatio)}
+      aria-valuemax={Math.round(maxRatio)}
       aria-valuenow={Math.round(ratio)}
       tabIndex={0}
       title={t("拖动调整两侧宽度，双击重置")}
@@ -101,7 +107,7 @@ const SplitPaneDivider = ({
       onPointerCancel={stopDrag}
       onLostPointerCapture={stopDrag}
       onKeyDown={handleKeyDown}
-      onDoubleClick={() => onRatioChange(DEFAULT_SPLIT_RATIO)}
+      onDoubleClick={() => updateRatio(resetRatio)}
     >
       <span aria-hidden="true" />
     </div>

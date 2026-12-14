@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 
 const source = 'flowchart TD\n  A[Start] --> B[Inspect diagram details]\n  B --> C[Finish]'
-const markdown = '# Diagram\n\n```mermaid\n' + source + '\n```'
+const longChart = source + Array.from({ length: 10 }, (_, i) => '\n  ' + (i ? 'N' + (i - 1) : 'C') + ' --> N' + i).join('')
+const markdown = '# Diagram\n\n```mermaid\n' + longChart + '\n```\n\nAfter the diagram'
 
 async function inspect(svg) {
   return svg.evaluate((element) => {
@@ -20,19 +22,34 @@ async function inspect(svg) {
 
 async function drag(page, scroller) {
   await scroller.evaluate((element) => { element.scrollLeft = 0; element.scrollTop = 0 })
+  const inline = await scroller.evaluate((el) => el.classList.contains('mermaid-block-body'))
+  const vertical = inline ? page.locator('.mermaid-preview-body, .folder-markdown-scroll').filter({ has: page.locator('.mermaid-block-body') }) : scroller
+  await vertical.evaluate((el) => { el.scrollTop = 0 })
   const box = await scroller.boundingBox()
-  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.7)
+  const viewport = await vertical.boundingBox()
+  const height = Math.min(box.height, viewport.y + viewport.height - box.y)
+  await page.mouse.move(box.x + box.width * 0.7, box.y + height * 0.7)
   await page.mouse.down()
-  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3, { steps: 6 })
+  await page.mouse.move(box.x + box.width * 0.3, box.y + height * 0.3, { steps: 6 })
   assert.ok(await scroller.evaluate((element) => element.classList.contains('is-dragging')))
   await page.mouse.up()
-  const position = await scroller.evaluate((element) => ({ x: element.scrollLeft, y: element.scrollTop }))
-  assert.ok(position.y > 30, 'mouse dragging must pan vertically')
+  assert.ok(await vertical.evaluate((el) => el.scrollTop) > 30, 'mouse dragging must pan vertically')
+  if (inline) {
+    assert.ok(await scroller.evaluate((el) => el.scrollLeft) > 30, 'horizontal drag stays inside the diagram')
+    assert.ok(await scroller.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
+  }
   assert.equal(await scroller.evaluate((element) => element.classList.contains('is-dragging')), false)
 }
 
 async function enlarge(page, root, svg, scroller, reset) {
   const initial = await inspect(svg)
+  if (await root.evaluate((el) => el.classList.contains('mermaid-block'))) {
+    assert.ok(initial.height > page.viewportSize().height, 'fixture must be taller than the viewport')
+    const body = await scroller.boundingBox()
+    assert.ok(body.height >= initial.height - 1, 'Markdown must show the full diagram without an inner vertical scrollbar')
+    const after = await page.locator('.markdown-preview').getByText('After the diagram', { exact: true }).boundingBox()
+    assert.ok(after.y >= body.y + body.height - 1)
+  }
   const plus = root.getByRole('button', { name: 'Zoom in diagram', exact: true })
   for (let i = 0; i < 16; i++) await plus.click()
   const enlarged = await inspect(svg)
@@ -76,6 +93,16 @@ test('Mermaid SVG zoom and direct mouse panning across standalone, Markdown and 
   await inline.locator('svg').waitFor()
   await enlarge(page, inline, inline.locator('svg'), inline.locator('.mermaid-block-body'),
     () => inline.getByRole('button', { name: 'Reset to 100%' }))
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'HTML', exact: true }).click()
+  const exported = await browser.newPage()
+  const htmlFile = await download
+  await exported.setContent(await readFile(await htmlFile.path(), 'utf8'))
+  const exportedSize = await inspect(exported.locator('.mermaid-block svg'))
+  const previewSize = await inspect(inline.locator('svg'))
+  assert.ok(Math.abs(exportedSize.height - previewSize.height) < 1)
+  assert.ok(Math.abs(exportedSize.width - previewSize.width) < 1)
+  await exported.close()
   await inline.getByRole('button', { name: 'View fullscreen', exact: true }).click()
   const overlay = page.locator('.mermaid-block-overlay')
   await overlay.waitFor()

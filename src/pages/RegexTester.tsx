@@ -319,6 +319,9 @@ const RegexTester = () => {
     showToast(copied ? successMessage : t("复制失败"), copied ? 'success' : 'error')
   }
 
+  const matchCount = result?.matches.length === 1 && !result.truncated
+    ? t('1 个匹配')
+    : `${result?.matches.length ?? 0}${result?.truncated ? '+' : ''} ${t('个匹配')}`
   const matchText = useMemo(() => result?.matches.map((match) => match.value).join('\n') ?? '', [result])
   const matchPositions = useMemo(() => result ? getMatchPositions(text, result.matches) : [], [result, text])
 
@@ -403,7 +406,7 @@ const RegexTester = () => {
           ) : result ? (
             <>
               <span className="valid">{t("表达式有效")}</span>
-              <span>{result.matches.length}{result.truncated ? '+' : ''} {t("个匹配")}</span>
+              <span>{matchCount}</span>
               <span>{formatDuration(result.durationMs)}</span>
               {result.truncated && <span>{t("仅显示前 1000 项")}</span>}
             </>
@@ -480,7 +483,7 @@ const RegexTester = () => {
                   <span>{t("替换结果")}</span>
                   <button type="button" className="btn-small" onClick={() => void copyValue(result?.replacement ?? '', t("替换结果已复制"))} disabled={!result}>{t("复制")}</button>
                 </div>
-                <pre className="regex-text-output">{result?.replacement || <span>{t("运行后显示替换结果")}</span>}</pre>
+                <pre className="regex-text-output">{result ? result.replacement || <span>{t("(空字符串)")}</span> : <span>{t("运行后显示替换结果")}</span>}</pre>
               </div>
             )}
 
@@ -536,7 +539,7 @@ const RegexTester = () => {
           <EditorStatusBar
             text={activeTab === 'replace' ? result?.replacement ?? '' : activeTab === 'split' ? result?.splitItems.join('\n') ?? '' : matchText}
             label={t("正则结果")}
-          >{result ? t("{value0} 个匹配 · {value1}", { value0: result.matches.length, value1: formatDuration(result.durationMs) }) : t("等待执行")}</EditorStatusBar>
+          >{result ? `${matchCount} · ${formatDuration(result.durationMs)}` : t("等待执行")}</EditorStatusBar>
         </section>
       </div>
     </ToolLayout>

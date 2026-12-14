@@ -127,6 +127,6 @@ export const markdownExportBaseStyles = (layout: MarkdownLayout): string => `
 .markdown-export-main th,.markdown-export-main td{border:1px solid #d8dee4;padding:.4rem .7rem;}
 .markdown-export-main blockquote{margin:1em 0;padding:.2em 1em;border-left:3px solid #5e6ad2;color:#57606a;background:#f6f8fa;}
 .markdown-export-main img{max-width:100%;}
-.markdown-export-main .mermaid-block svg{max-width:100%;height:auto;}
+.markdown-export-main .mermaid-block svg{display:block;margin:0 auto;max-width:100%;height:auto;}
 .markdown-export-main .katex-block{overflow-x:auto;overflow-y:hidden;}
 `

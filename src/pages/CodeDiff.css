@@ -210,6 +210,9 @@
 .diff-navigation { display: flex; align-items: center; gap: 4px; }
 .diff-navigation .btn-small { min-width: 28px; padding-inline: 6px; }
 .diff-navigation .diff-count { font-size: 12px; padding: 0 2px; }
+.code-diff.fullscreen-mode :is(.split-view, .unified-view) { min-height: 0; }
+.code-diff.fullscreen-mode .split-view { grid-template-rows: minmax(0, 1fr); }
+.code-diff.fullscreen-mode .diff-panel { height: auto; min-height: 0; }
 .code-diff.fullscreen-mode .diff-document-bar { flex-shrink: 0; padding: 6px 12px; background: var(--color-surface-muted); border-bottom: 1px solid var(--color-border); }
 @media (max-width: 900px) {
   .diff-side-tools { align-content: flex-start; }

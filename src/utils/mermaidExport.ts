@@ -69,6 +69,9 @@ export const downloadMarkdownHtml = async (previewElement: HTMLDivElement, layou
   for (const block of preview.querySelectorAll('.mermaid-block.rendered')) {
     const svg = block.querySelector('svg')
     if (!svg) continue
+    // A percentage width would stretch a narrow vertical chart to the page.
+    const width = Number(svg.getAttribute('viewBox')?.trim().split(/[\s,]+/)[2])
+    if (Number.isFinite(width) && width > 0) svg.setAttribute('width', String(width))
     svg.style.removeProperty('width')
     svg.style.removeProperty('height')
     svg.style.removeProperty('max-width')

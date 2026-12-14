@@ -1,5 +1,6 @@
+import { retryableLazy } from '../utils/retryableLazy'
 import { t, useLocale } from '../i18n'
-import { lazy, Suspense, useEffect, useId, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useId, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import type { ToolDefinition } from '../tools/registry'
@@ -8,8 +9,8 @@ import { useToolOrder } from '../hooks/useToolOrder'
 import ToolIcon from './ToolIcon'
 import { ThemeProvider } from '../theme'
 
-const ToolSearchDialog = lazy(() => import('./ToolSearchDialog'))
-const SettingsDialog = lazy(() => import('./SettingsDialog'))
+const ToolSearchDialog = retryableLazy(() => import('./ToolSearchDialog'))
+const SettingsDialog = retryableLazy(() => import('./SettingsDialog'))
 
 type AppShellProps = {
   tools: ToolDefinition[]

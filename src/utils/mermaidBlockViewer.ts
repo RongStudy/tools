@@ -83,7 +83,7 @@ export const attachZoomable = (
 }
 
 /** Drag the scroll surface with the primary mouse button, leaving touch scrolling native. */
-export const attachDragPan = (scroller: HTMLElement): (() => void) => {
+export const attachDragPan = (scroller: HTMLElement, verticalScroller = scroller): (() => void) => {
   let drag: {
     pointerId: number
     startX: number
@@ -110,7 +110,7 @@ export const attachDragPan = (scroller: HTMLElement): (() => void) => {
       startX: event.clientX,
       startY: event.clientY,
       scrollLeft: scroller.scrollLeft,
-      scrollTop: scroller.scrollTop,
+      scrollTop: verticalScroller.scrollTop,
     }
     scroller.setPointerCapture?.(event.pointerId)
     event.preventDefault()
@@ -124,7 +124,7 @@ export const attachDragPan = (scroller: HTMLElement): (() => void) => {
       scroller.classList.add('is-dragging')
     }
     scroller.scrollLeft = drag.scrollLeft + drag.startX - event.clientX
-    scroller.scrollTop = drag.scrollTop + drag.startY - event.clientY
+    verticalScroller.scrollTop = drag.scrollTop + drag.startY - event.clientY
     event.preventDefault()
   }
 
@@ -299,7 +299,10 @@ export const enhanceMermaidBlock = (block: HTMLElement): (() => void) => {
   const zoomView = attachZoomable(canvas, svg, (zoom) => {
     zoomLabel.textContent = `${zoom}%`
   })
-  const detachDrag = attachDragPan(body)
+  // Inline diagrams expand vertically in the document. Horizontal panning
+  // stays local; a vertical drag moves the surrounding Markdown preview.
+  const preview = block.closest<HTMLElement>('.mermaid-preview-body, .folder-markdown-scroll')
+  const detachDrag = attachDragPan(body, preview ?? body)
 
   zoomControls.appendChild(createButton('−', t("缩小图表"), 'btn-small mermaid-zoom-button', zoomView.zoomOut))
   zoomControls.appendChild(zoomLabel)

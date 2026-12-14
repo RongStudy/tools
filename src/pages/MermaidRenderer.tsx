@@ -12,11 +12,11 @@ import {
   useState,
   type ChangeEvent,
   type DragEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import Editor from '@monaco-editor/react'
 import type { editor as MonacoEditorNamespace } from 'monaco-editor'
 import type { EditorLoadState } from '../monaco/types'
+import { navigateDocumentTabs } from '../utils/documentTabs'
 import DocumentTab from '../components/DocumentTab'
 import LocalFileSave from '../components/LocalFileSave'
 import SplitPaneDivider from '../components/SplitPaneDivider'
@@ -221,14 +221,12 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     migrate: migrateMermaidDraft,
     restore: (saved) => {
       const next = normalizeMermaidDraft(saved)
-      const retained = new Set<string>()
-      next.documents = next.documents.map((document) => {
-        const previous = documents.find(({ id }) => id === document.id)
-        if (!previous?.sourceName || previous.sourceName !== document.sourceName || previous.sourceId !== document.sourceId) return document
-        retained.add(document.id)
-        return { ...document, code: previous.code }
+      const removedFiles = fileSources.restoreBindings((retain) => {
+        for (const document of next.documents) {
+          document.code = retain(document.id, document.sourceName, document.sourceId) ?? document.code
+        }
       })
-      const removedFiles = Object.keys(localFiles.files).filter((id) => !retained.has(id))
+      if (!removedFiles) return
       if (removedFiles.length) localFiles.remove(...removedFiles)
       const nextActive = next.documents.find(({ id }) => id === next.activeDocumentId)
       if (nextActive?.id !== activeDocumentId || nextActive.code !== code || nextActive.mode !== mode) {
@@ -305,23 +303,6 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     focusActiveTabRef.current = true
     setDocuments((current) => fallback ? [fallback] : current.filter((item) => item.id !== id))
     if (id === activeDocumentId && next) selectDocument(next.id)
-  }
-
-  const navigateTabs = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
-    const index = tabs.findIndex((tab) => tab === event.target)
-    if (index < 0) return
-    let next: HTMLButtonElement
-    switch (event.key) {
-      case 'ArrowLeft': next = tabs[(index + tabs.length - 1) % tabs.length]; break
-      case 'ArrowRight': next = tabs[(index + 1) % tabs.length]; break
-      case 'Home': next = tabs[0]; break
-      case 'End': next = tabs[tabs.length - 1]; break
-      default: return
-    }
-    event.preventDefault()
-    next.focus()
-    next.click()
   }
 
   const changeCode = (value: string) => {
@@ -514,7 +495,7 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
       {!isFullscreen && (
         <div className="mermaid-document-tabs document-tabs">
           <div className="mermaid-tab-strip">
-            <div ref={tabListRef} className="document-tab-list" role="tablist" aria-label={t("Mermaid / Markdown 文档")} onKeyDown={navigateTabs}>
+            <div ref={tabListRef} className="document-tab-list" role="tablist" aria-label={t("Mermaid / Markdown 文档")} onKeyDown={navigateDocumentTabs}>
               {documents.map(({ id, name, sourceName }) => {
                 const source = sources.find(({ key }) => key === id)
                 return (

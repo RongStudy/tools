@@ -349,6 +349,20 @@ describe('ScratchPad', () => {
     expect(screen.getByLabelText('scratch-editor-plaintext')).toHaveValue('仍保留的内容')
   })
 
+  it('在三栏之间使用键盘调整宽度，并为相邻栏保留空间', () => {
+    renderScratchPad()
+    const add = screen.getByRole('button', { name: /分栏/ })
+    fireEvent.click(add)
+    fireEvent.click(add)
+    const [left, right] = screen.getAllByRole('separator')
+    fireEvent.keyDown(left, { key: 'ArrowRight' })
+    expect(left).toHaveAttribute('aria-valuenow', '35')
+    fireEvent.keyDown(right, { key: 'Home' })
+    expect(right).toHaveAttribute('aria-valuenow', '55')
+    fireEvent.doubleClick(right)
+    expect(right).toHaveAttribute('aria-valuenow', '67')
+  })
+
   it('新增分栏最多三个，超过后按钮禁用', () => {
     renderScratchPad()
 

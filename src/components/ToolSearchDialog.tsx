@@ -24,7 +24,10 @@ const ToolSearchDialog = ({ tools, onClose, onSelect }: ToolSearchDialogProps) =
   const resultsId = useId()
   const filteredTools = (() => {
     const normalized = query.trim().toLowerCase()
-    return tools.filter((tool) => `${tool.title} ${tool.navTitle} ${tool.description} ${tool.category} ${t(tool.title)} ${t(tool.navTitle)} ${t(tool.description)} ${t(tool.category)}`.toLowerCase().includes(normalized))
+    return tools.filter((tool) => {
+      const fields = [tool.title, tool.navTitle, tool.description, tool.category, ...(tool.keywords ?? [])]
+      return [...fields, ...fields.map((field) => t(field))].join(' ').toLowerCase().includes(normalized)
+    })
   })()
 
   useEffect(() => {

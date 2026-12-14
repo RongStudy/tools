@@ -119,7 +119,7 @@ Scratch Pad, Code Diff, and Mermaid / Markdown can load local text files. Scratc
 - When returning to Forge or switching file tabs, a connected tab can flag changed or missing files. Use the tab's reload action to reread the file. If it is missing, you can copy or export the text still in the editor and select a replacement file.
 - On plain LAN HTTP and browsers with standard file pickers, select the file again to get its latest content. A snapshot cannot detect changes or deletions on disk.
 
-In Mermaid / Markdown, select or drop a local document to preview it. Export diagrams as SVG or PNG and Markdown as HTML.
+In Mermaid / Markdown, select or drop a local document to preview it. Export diagrams as SVG or PNG and Markdown as HTML. Embedded diagrams use their full height in both Markdown previews. Drag vertically to scroll the document or horizontally to pan a wide diagram.
 
 ### Network access
 
@@ -194,9 +194,9 @@ npm run test:browser:folder
 
 ESLint uses the flat configuration in `eslint.config.js`. After updating dependencies, run the frontend checks and `npm audit --registry=https://registry.npmjs.org`.
 
-- The `overrides` entry in `package.json` uses the top-level DOMPurify version for Monaco and the top-level KaTeX version for Mermaid.
+- Vite resolves Monaco’s DOMPurify import to the top-level DOMPurify package. See `vite.config.ts`.
 - KaTeX is pinned to `0.18.10`. Check compatibility with `marked-katex-extension` when updating it.
-- The `allowScripts` entry allows a specific version of esbuild to run its install script and blocks fsevents install scripts. When updating esbuild, review its install script and refresh its approval with `npm install-scripts approve esbuild`.
+- The `allowScripts` entry in `package.json` blocks fsevents install scripts.
 
 ## Build and deployment
 
@@ -261,7 +261,7 @@ To add a tool page:
 
 ## Tech stack
 
-React 18, TypeScript, Vite, React Router, Monaco Editor, Mermaid, Marked, KaTeX, Lottie, and Vitest. The standalone launcher uses the Go standard library.
+React 19, TypeScript, Vite, React Router, Monaco Editor, Mermaid, Marked, KaTeX, Lottie, and Vitest. The standalone launcher uses the Go standard library.
 
 ## License
 

@@ -95,14 +95,18 @@
 }
 
 .scratch-pane {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
 
-.scratch-pane + .scratch-pane {
-  border-left: 1px solid var(--color-border);
+.scratch-pane > .split-pane-divider {
+  position: absolute;
+  z-index: 3;
+  inset: 0 auto 0 -6px;
+  width: 12px;
 }
 
 .scratch-pane-header {
@@ -181,8 +185,9 @@
     overflow-y: auto;
   }
 
+  .scratch-pane > .split-pane-divider { display: none; }
+
   .scratch-pane + .scratch-pane {
-    border-left: 0;
     border-top: 1px solid var(--color-border);
   }
 

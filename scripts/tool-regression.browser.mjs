@@ -128,6 +128,10 @@ async function checkTools(t, base, browser, production) {
     await page.getByRole('dialog', { name: 'Settings' }).waitFor({ state: 'hidden' })
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
     const search = page.getByRole('dialog')
+    for (const query of ['base64', 'Unicode', 'MD5', 'SHA-256']) {
+      await search.getByRole('searchbox').fill(query)
+      await search.locator('.tool-search-result').getByText('Codec', { exact: true }).waitFor()
+    }
     await search.getByRole('searchbox').fill('JSON')
     await page.keyboard.press('Enter')
     await page.waitForURL(/\/tools\/json\/?$/)
@@ -158,7 +162,8 @@ async function checkTools(t, base, browser, production) {
     const editor = page.locator('.monaco-editor').first()
     await replaceEditor(page, editor.getByRole('textbox'), 'forge scratch fixture')
     await button('New text').click()
-    await page.getByRole('tab', { name: 'Text 1', exact: true }).click()
+    await page.locator('.document-tab.is-active [role=tab]').press('ArrowLeft')
+    await page.getByRole('tab', { name: 'Text 1', selected: true }).waitFor()
     await editor.locator('.view-lines').getByText(/forge.scratch.fixture/).waitFor()
   })
 
@@ -177,10 +182,27 @@ async function checkTools(t, base, browser, production) {
     await open('code-diff')
     await replaceEditor(page, page.getByRole('textbox', { name: 'Original code' }), 'old line')
     await replaceEditor(page, page.getByRole('textbox', { name: 'Modified code' }), 'new line')
+    const checkFullscreen = async () => {
+      await page.locator('.diff-workspace-actions .btn-fullscreen').click()
+      const bars = page.locator('.fullscreen-mode .diff-status-bars .editor-status-bar')
+      await bars.first().waitFor()
+      assert.equal(await bars.count(), 2)
+      assert.ok(await bars.evaluateAll((items) => items.every((el) => el.getBoundingClientRect().bottom <= innerHeight)))
+      await page.keyboard.press('Escape')
+      await page.locator('.fullscreen-mode').waitFor({ state: 'hidden' })
+    }
+    await page.setViewportSize({ width: 800, height: 800 })
+    await checkFullscreen()
+    const left = page.locator('.split-view .monaco-diff-editor.side-by-side .editor.original .view-lines')
+    await left.click({ position: { x: 25, y: 10 } })
+    await page.keyboard.insertText('X')
+    await left.getByText(/X/).first().waitFor()
     await button('Unified view').click()
     const unified = page.locator('.unified-view .monaco-diff-editor:not(.side-by-side)')
     await unified.waitFor()
     await unified.locator('.editor.modified .view-lines').getByText(/new.line/).waitFor()
+    await checkFullscreen()
+    await page.setViewportSize(viewport)
   })
 
   await t.test('Encode / Decode performs a Base64 round trip', async () => {
@@ -257,6 +279,10 @@ async function checkTools(t, base, browser, production) {
     await page.getByRole('textbox', { name: 'Regex Tester' }).fill('forge-[0-9]')
     await page.locator('.regex-input-panel textarea').fill('forge-1 and forge-2')
     await page.locator('.regex-status').getByText('2 matches', { exact: true }).waitFor()
+    await page.getByRole('tab', { name: 'Replace', exact: true }).click()
+    await page.getByLabel('Replacement text', { exact: true }).fill('')
+    await page.locator('.regex-input-panel textarea').fill('forge-1')
+    await page.locator('.regex-text-output').getByText('(empty string)').waitFor()
   })
 
   await t.test('Lottie shows its sample and pauses playback', async () => {

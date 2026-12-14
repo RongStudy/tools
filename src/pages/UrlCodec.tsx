@@ -135,20 +135,18 @@ const UrlCodec = () => {
     showToast(success ? t("已复制到剪贴板") : t("复制失败"), success ? 'success' : 'error')
   }
 
-  const swapOutputToInput = () => {
-    setInput(output)
+  const clearResult = () => {
     setOutput('')
     setError('')
   }
 
-  const clearAll = () => {
-    setInput('')
-    setOutput('')
-    setError('')
+  const changeInput = (value: string) => {
+    setInput(value)
+    clearResult()
   }
 
   const toolbar = <>
-    <button type="button" className="btn btn-danger" onClick={clearAll}>{t('清空')}</button>
+    <button type="button" className="btn btn-danger" onClick={() => changeInput('')}>{t('清空')}</button>
   </>
 
   const workflow = <div className="tool-workflow">
@@ -161,10 +159,10 @@ const UrlCodec = () => {
       tabs[next].focus()
       tabs[next].click()
     }}>
-      {(['url', 'base64', 'unicode', 'digest'] as const).map((value) => <button key={value} type="button" role="tab" tabIndex={method === value ? 0 : -1} aria-selected={method === value} onClick={() => { setMethod(value); setError('') }}>{value === 'url' ? 'URL' : value === 'base64' ? 'Base64' : value === 'unicode' ? 'Unicode' : t('摘要')}</button>)}
+      {(['url', 'base64', 'unicode', 'digest'] as const).map((value) => <button key={value} type="button" role="tab" tabIndex={method === value ? 0 : -1} aria-selected={method === value} onClick={() => { if (method !== value) { setMethod(value); clearResult() } }}>{value === 'url' ? 'URL' : value === 'base64' ? 'Base64' : value === 'unicode' ? 'Unicode' : t('摘要')}</button>)}
     </div>
     <div className="tool-workflow-actions">
-      {method === 'url' && <select className="codec-scope" aria-label={t('编码范围')} value={mode} onChange={(event) => setMode(event.target.value as CodecMode)}>
+      {method === 'url' && <select className="codec-scope" aria-label={t('编码范围')} value={mode} onChange={(event) => { setMode(event.target.value as CodecMode); clearResult() }}>
         <option value="component">{t('参数值')}</option><option value="url">{t('完整 URL')}</option>
       </select>}
       {method === 'digest' ? <>
@@ -198,7 +196,7 @@ const UrlCodec = () => {
           <textarea
             aria-label={t("编解码输入")}
             value={input}
-            onChange={(event) => setInput(event.target.value)}
+            onChange={(event) => changeInput(event.target.value)}
             placeholder={t("输入需要编码、解码或生成摘要的文本...")}
             spellCheck={false}
           />
@@ -216,7 +214,7 @@ const UrlCodec = () => {
           <div className="panel-header">
             <span>{t("输出")}</span>
             <div className="panel-actions">
-              <button type="button" className="btn-small" onClick={swapOutputToInput} disabled={!output}>{t('结果转输入')}</button>
+              <button type="button" className="btn-small" onClick={() => changeInput(output)} disabled={!output}>{t('结果转输入')}</button>
               <button type="button" className="btn-small" onClick={copyOutput} disabled={!output}>{t('复制')}</button>
             </div>
           </div>

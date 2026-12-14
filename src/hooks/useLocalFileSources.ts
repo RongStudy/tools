@@ -5,6 +5,7 @@ import { fileBytesMatch, localSourceStatus, localSourceStatusLabel, openLocalFil
 import { readLocalHandle, storeLocalHandle } from '../utils/localFileHandles'
 import { useToast } from '../components/toastContext'
 
+type DiscardAction = 'close' | 'replace' | 'clear'
 export type FileSource = { key: string; name: string; content: string; sourceId?: string }
 
 export function useLocalFileSources(
@@ -17,7 +18,7 @@ export function useLocalFileSources(
 ) {
   const [statuses, setStatuses] = useState<Record<string, LocalSourceStatus | undefined>>({})
   const [confirmation, setConfirmation] = useState<FileSource>()
-  const [discard, setDiscard] = useState<{ sources: FileSource[]; confirm: () => void }>()
+  const [discard, setDiscard] = useState<{ sources: FileSource[]; action: DiscardAction; confirm: () => void }>()
   const [busy, setBusy] = useState<string>()
   const { showToast } = useToast()
   const input = useRef<HTMLInputElement>(null)
@@ -215,10 +216,33 @@ export function useLocalFileSources(
       onClick: () => requestReload(source),
     }
   }
-  const requestDiscard = (keys: string[], confirm: () => void) => {
+  // A saved draft only contains the binding. Its autosave does not save file edits.
+  const restoreBindings = (merge: (retain: (key: string, name?: string, sourceId?: string) => string | undefined) => void) => {
+    const previous = new Map(sources.map((source) => [source.key, source]))
+    const retained = new Set<string>()
+    merge((key, name, sourceId) => {
+      const source = previous.get(key)
+      if (!source || source.name !== name || source.sourceId !== sourceId) return
+      retained.add(key)
+      return source.content
+    })
+    const conflict = sources.some((source) => !retained.has(source.key) && (
+      isDirty(source) || options.savingFile && files[source.key] === options.savingFile
+    ))
+    if (conflict) showToast(t('其他标签页更改了文件列表，已保留本页未保存的编辑。'), 'info')
+    return conflict ? null : Object.keys(files).filter((key) => !retained.has(key))
+  }
+  const requestDiscard = (keys: string[], confirm: () => void, action: DiscardAction = 'close') => {
+    if (operation.current || latest.current.options.savingFile) return
     const dirtySources = sources.filter((source) => keys.includes(source.key) && isDirty(source))
-    if (dirtySources.length) setDiscard({ sources: dirtySources, confirm })
+    if (dirtySources.length) setDiscard({
+      sources: dirtySources, action,
+      confirm: () => {
+        if (operation.current || latest.current.options.savingFile) return
+        if (dirtySources.every((source) => currentSource(source)?.content === source.content)) confirm()
+      },
+    })
     else confirm()
   }
-  return { status, remember, isDirty, requestDiscard, discard, setDiscard, input, acceptPicker, confirmation, setConfirmation, reload, busy, fileTabAction }
+  return { restoreBindings, status, remember, isDirty, requestDiscard, discard, setDiscard, input, acceptPicker, confirmation, setConfirmation, reload, busy, fileTabAction }
 }

@@ -1,5 +1,7 @@
 import { t, useLocale } from '../i18n'
+import SplitPaneDivider from '../components/SplitPaneDivider'
 import EditorStatusBar from '../components/EditorStatusBar'
+import { navigateDocumentTabs } from '../utils/documentTabs'
 import DocumentTab from '../components/DocumentTab'
 import { useDetectedLanguages } from '../hooks/useDetectedLanguages'
 import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
@@ -188,6 +190,8 @@ const ScratchPad = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   const [saveRequest, setSaveRequest] = useState<SaveFileRequest | null>(null)
   const [closeRequest, setCloseRequest] = useState<ScratchClose>()
   const [paneBindings, setPaneBindings] = useState<Record<string, EditorLanguageBinding>>({})
+  const paneContainer = useRef<HTMLDivElement>(null)
+  const [dividers, setDividers] = useState<Record<number, number[]>>({})
   const fileInputRef = useRef<HTMLInputElement>(null)
   const tabListRef = useRef<HTMLDivElement>(null)
   const localFiles = useLocalFiles()
@@ -203,6 +207,7 @@ const ScratchPad = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   }, [paneIdsKey])
   const activeDocument = documents.find((document) => document.id === activeDocumentId) ?? documents[0]
   const { panes } = activeDocument
+  const boundaries = dividers[panes.length] ?? Array.from({ length: panes.length + 1 }, (_, i) => 100 * i / panes.length)
   const languageInputs = useMemo(() => panes.map((pane) => ({ ...pane, filename: pane.fileName, id: `${activeDocument.id}/${pane.id}` })), [activeDocument.id, panes])
   const detectedLanguages = useDetectedLanguages(languageInputs)
   const registerMonaco = useMonacoModels(documents.flatMap((document) => document.panes.map((pane) => modelPath('scratch', document.id, pane.id))))
@@ -233,15 +238,12 @@ const ScratchPad = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     migrate: migrateScratchDraft,
     restore: (saved) => {
       const next = normalizeScratchPadDraft(saved)
-      const previousPanes = new Map(documents.flatMap(({ panes }) => panes.map((pane) => [pane.id, pane])))
-      const retained = new Set<string>()
-      for (const document of next.documents) document.panes = document.panes.map((pane) => {
-        const previous = previousPanes.get(pane.id)
-        if (!previous?.fileName || previous.fileName !== pane.fileName || previous.sourceId !== pane.sourceId) return pane
-        retained.add(pane.id)
-        return { ...pane, content: previous.content }
+      const removedFiles = fileSources.restoreBindings((retain) => {
+        for (const { panes } of next.documents) for (const pane of panes) {
+          pane.content = retain(pane.id, pane.fileName, pane.sourceId) ?? pane.content
+        }
       })
-      const removedFiles = Object.keys(localFiles.files).filter((id) => !retained.has(id))
+      if (!removedFiles) return
       if (removedFiles.length) localFiles.remove(...removedFiles)
       pendingLoads.current.clear()
       setDocuments(next.documents)
@@ -531,7 +533,7 @@ const ScratchPad = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
       {!isFullscreen && (
         <div className="scratch-tabs document-tabs">
           <div className="scratch-tab-strip">
-            <div ref={tabListRef} className="document-tab-list" role="tablist" aria-label={t("临时文本")}>
+            <div ref={tabListRef} className="document-tab-list" role="tablist" onKeyDown={navigateDocumentTabs} aria-label={t("临时文本")}>
               {documents.map((document) => (
                 <DocumentTab
                   key={document.id}
@@ -563,8 +565,9 @@ const ScratchPad = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
           {fileActions}
         </div>}
         <div
+          ref={paneContainer}
           className="scratch-editor-body"
-          style={{ gridTemplateColumns: `repeat(${panes.length}, minmax(0, 1fr))` }}
+          style={{ gridTemplateColumns: panes.map((_, i) => `minmax(0, ${boundaries[i + 1] - boundaries[i]}fr)`).join(' ') }}
         >
           {panes.map((pane, index) => (
             <div
@@ -617,6 +620,15 @@ const ScratchPad = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
                   </button>
                 )}
               </div>
+              {index > 0 && <SplitPaneDivider
+                containerRef={paneContainer}
+                label={t('调整第 {value0} 栏和下一栏的宽度', { value0: index })}
+                ratio={boundaries[index]}
+                minRatio={boundaries[index - 1] + 20}
+                maxRatio={boundaries[index + 1] - 20}
+                resetRatio={100 * index / panes.length}
+                onRatioChange={(ratio) => setDividers({ ...dividers, [panes.length]: boundaries.map((value, i) => i === index ? ratio : value) })}
+              />}
               <div className="scratch-pane-editor">
                 {editorLoad && editorLoad.status !== 'ready' ? <EditorLoading {...editorLoad} /> : <Editor
                   height="100%"

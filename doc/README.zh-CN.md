@@ -115,10 +115,10 @@ Windows 可在 PowerShell 中运行，例如：
 
 - 写回仅支持 UTF-8 文本，并保留原文件的 UTF-8 BOM。
 - 保存前检查文件是否已被外部修改，发现冲突时提示重新加载，不覆盖外部修改。
-- 文件句柄仅在当前页面会话中保留；恢复浏览器草稿不会恢复原文件的访问授权。
+- 启用草稿自动保存且浏览器支持时，文件句柄可保存在 IndexedDB。恢复时会重新检查访问权限，必要时需重新授权或选择文件。文件正文和未写回的编辑不会写入草稿。
 - 不支持写回时，仍可使用普通文件加载或导出功能。
 
-Mermaid / Markdown 支持选择或拖入本地文档并预览，图表可导出 SVG/PNG，Markdown 可导出 HTML。
+Mermaid / Markdown 支持选择或拖入本地文档并预览，图表可导出 SVG/PNG，Markdown 可导出 HTML。图表页和目录工作区的 Markdown 预览会完整展开内嵌图表。上下拖动可滚动文档，左右拖动可平移宽图。
 
 ### 网络访问说明
 
@@ -188,9 +188,9 @@ go test -race ./...
 
 ESLint 使用 `eslint.config.js` 平面配置。升级依赖后，除上述前端检查外，还应运行 `npm audit --registry=https://registry.npmjs.org`。
 
-- `package.json` 通过 `overrides` 统一 Monaco 的 DOMPurify 和 Mermaid 的 KaTeX 版本。
+- `vite.config.ts` 将 Monaco 使用的 DOMPurify 指向项目顶层依赖。
 - KaTeX 当前固定为 `0.18.10`，升级时需同时检查 `marked-katex-extension` 的兼容要求。
-- `allowScripts` 按版本批准 esbuild 的安装脚本，禁止 fsevents 的安装脚本。升级 esbuild 后，应检查安装脚本并使用 `npm install-scripts approve esbuild` 更新批准记录。
+- `package.json` 中的 `allowScripts` 禁止 fsevents 的安装脚本。
 
 ## 构建与部署
 
@@ -256,7 +256,7 @@ Web 和 Chrome 共用页面、组件、工具注册表与测试，差异集中�
 
 ## 技术栈
 
-React 18、TypeScript、Vite、React Router、Monaco Editor、Mermaid、Marked、KaTeX、Lottie、Vitest，以及用于独立程序的 Go 标准库。
+React 19、TypeScript、Vite、React Router、Monaco Editor、Mermaid、Marked、KaTeX、Lottie、Vitest，以及用于独立程序的 Go 标准库。
 
 ## 许可证
 

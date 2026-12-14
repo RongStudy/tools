@@ -16,6 +16,24 @@ beforeEach(() => {
 })
 
 describe('UrlCodec', () => {
+  it('切换处理类型、编码范围或编辑输入后清空旧结果', () => {
+    renderUrlCodec()
+    const input = screen.getByLabelText('编解码输入')
+    const output = screen.getByLabelText('编解码输出')
+    fireEvent.change(input, { target: { value: 'a/b' } })
+    fireEvent.click(screen.getByRole('button', { name: 'URL Encode' }))
+    expect(output).toHaveValue('a%2Fb')
+    fireEvent.change(screen.getByLabelText('编码范围'), { target: { value: 'url' } })
+    expect(output).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: 'URL Encode' }))
+    fireEvent.click(screen.getByRole('tab', { name: '摘要' }))
+    expect(output).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: 'MD5' }))
+    fireEvent.change(input, { target: { value: 'changed' } })
+    expect(output).toHaveValue('')
+    expect(screen.getByRole('button', { name: '结果转输入' })).toBeDisabled()
+  })
+
   it('默认按参数值模式进行 URL Encode 和 Decode', () => {
     renderUrlCodec()
 

@@ -42,7 +42,21 @@ export const formatJsonString = (value: string, indentSize: number): string => {
     : source
   validate(text)
   const spaces = Math.max(0, Math.min(10, indentSize))
-  if (spaces) return applyEdits(text, format(text, undefined, { insertSpaces: true, tabSize: spaces, eol: '\n' }))
+  if (spaces) {
+    const edits = format(text, undefined, { insertSpaces: true, tabSize: spaces, eol: '\n' })
+    if (!edits.length) return text
+    // The formatter emits edits in source order. Rebuild once, avoiding a
+    // full copy of a dense array for every inserted newline.
+    const parts: string[] = []
+    let cursor = 0
+    for (const { offset, length, content } of edits) {
+      if (offset < cursor) return applyEdits(text, edits)
+      parts.push(text.slice(cursor, offset), content)
+      cursor = offset + length
+    }
+    parts.push(text.slice(cursor))
+    return parts.join('')
+  }
   const scanner = createScanner(text, true)
   const parts: string[] = []
   for (scanner.scan(); scanner.getTokenLength() > 0; scanner.scan()) {

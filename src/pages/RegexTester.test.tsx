@@ -73,6 +73,15 @@ describe('RegexTester', () => {
     expect(screen.getByText(/^分割结果 ·/)).toBeInTheDocument()
   })
 
+  it('替换掉全部文本后明确显示空字符串', async () => {
+    renderRegexTester()
+    fireEvent.click(screen.getByRole('tab', { name: '替换' }))
+    fireEvent.change(screen.getByLabelText('测试文本'), { target: { value: '2026-08-11' } })
+    fireEvent.change(screen.getByLabelText('替换内容'), { target: { value: '' } })
+    expect(await screen.findByText('(空字符串)')).toBeVisible()
+    expect(screen.queryByText('运行后显示替换结果')).toBeNull()
+  })
+
   it('表达式无效时显示错误状态', async () => {
     renderRegexTester()
     fireEvent.change(screen.getByLabelText('正则表达式'), { target: { value: '(' } })

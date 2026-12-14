@@ -10,6 +10,7 @@ type ToolMetadata = {
   icon: ToolIconName
   iconFile?: string
   description?: string
+  keywords?: string[]
   isTool?: boolean
   monaco?: 'on-demand' | 'keep-mounted'
   homeCard?: {

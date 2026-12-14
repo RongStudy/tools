@@ -195,8 +195,7 @@
 }
 
 .mermaid-block-body {
-  overflow: auto;
-  max-height: 65vh;
+  overflow-x: auto;
   cursor: grab;
   user-select: none;
 }

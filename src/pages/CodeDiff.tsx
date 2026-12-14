@@ -1,5 +1,6 @@
 import { t, useLocale } from '../i18n'
 import EditorStatusBar from '../components/EditorStatusBar'
+import { navigateDocumentTabs } from '../utils/documentTabs'
 import DocumentTab from '../components/DocumentTab'
 import EditorLanguageTools, { type EditorLanguageBinding } from '../components/EditorLanguageTools'
 import { languageEditorOptions } from '../monaco/languageCapabilities'
@@ -20,7 +21,7 @@ import { useDiffEditor } from '../hooks/useDiffEditor'
 import { modelPath, useMonacoModels } from '../hooks/useMonacoModels'
 import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import { writeTextToClipboard } from '../utils/clipboard'
-import { localTextFileLimits, openLocalFile, readLocalTextFile, supportsFileWriteback, type OpenLocalFile } from '../utils/localFile'
+import { localTextFileLimits, openLocalFile, readLocalTextFile, supportsFileWriteback, type LoadedTextFile, type OpenLocalFile } from '../utils/localFile'
 import { useLocalFiles } from '../hooks/useLocalFiles'
 import LocalFileSave from '../components/LocalFileSave'
 import type { MonacoDiffEditor } from '../types/monaco'
@@ -185,6 +186,12 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     originalCode: activeDocument.originalCode,
     modifiedCode: activeDocument.modifiedCode,
   }))
+  const [compact, setCompact] = useState(() => window.innerWidth <= 640)
+  useEffect(() => {
+    const resize = () => setCompact(window.innerWidth <= 640)
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
   const [isFullscreen, setIsFullscreen] = useState(false)
   const localFiles = useLocalFiles()
   const selectedDocumentRef = useRef(activeDocumentId)
@@ -213,18 +220,21 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     const name = document[`${side}FileName`]
     return name ? [{ key: `${document.id}/${side}`, name, content: document[`${side}Code`], sourceId: document[`${side}SourceId`] }] : []
   }))
-  const fileSources = useLocalFileSources(sources, localTextFileLimits.diff, (source, file, sourceId) => {
-    const side = source.key.endsWith('/original') ? 'original' : 'modified'
-    const documentId = source.key.slice(0, source.key.lastIndexOf('/'))
-    pendingLoads.current.delete(source.key)
-    if ('handle' in file) localFiles.bind(source.key, file)
-    else localFiles.remove(source.key)
+  const replaceSide = (key: string, file: LoadedTextFile | OpenLocalFile, sourceId?: string) => {
+    const side = key.endsWith('/original') ? 'original' : 'modified'
+    const documentId = key.slice(0, key.lastIndexOf('/'))
+    pendingLoads.current.delete(key)
+    if ('handle' in file) localFiles.bind(key, file)
+    else localFiles.remove(key)
     const updates = { [`${side}Code`]: file.content, [`${side}FileName`]: file.name, [`${side}SourceId`]: sourceId }
     setDocuments((current) => current.map((document) => document.id === documentId ? { ...document, ...updates } : document))
     if (selectedDocumentRef.current === documentId) {
       setEditorCallbacks({})
       setEditorContent((current) => ({ ...current, [`${side}Code`]: file.content }))
     }
+  }
+  const fileSources = useLocalFileSources(sources, localTextFileLimits.diff, (source, file, sourceId) => {
+    replaceSide(source.key, file, sourceId)
   }, localFiles.reportLoadError, localFiles.files, { activeKey: activeDocumentId, savingFile: localFiles.savingFile })
   const draft = useMemo(() => persistDiffDraft({ activeDocumentId, documents, languageDetectionVersion: 1 }), [activeDocumentId, documents])
   const clearSavedDraft = useDraftPersistence(CODE_DIFF_DRAFT_KEY, draft, draft, {
@@ -232,19 +242,16 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     migrate: migrateDiffDraft,
     restore: (saved) => {
       const next = normalizeCodeDiffDraft(saved)
-      const previous = new Map(documents.map((document) => [document.id, document]))
-      const retained = new Set<string>()
-      for (const document of next.documents) for (const side of sides) {
-        const existing = previous.get(document.id)
-        const filename = document[`${side}FileName`]
-        if (!filename || existing?.[`${side}FileName`] !== filename || existing[`${side}SourceId`] !== document[`${side}SourceId`]) continue
-        document[`${side}Code`] = existing[`${side}Code`]
-        retained.add(`${document.id}/${side}`)
-      }
+      const removedFiles = fileSources.restoreBindings((retain) => {
+        for (const document of next.documents) for (const side of sides) {
+          const content = retain(`${document.id}/${side}`, document[`${side}FileName`], document[`${side}SourceId`])
+          if (content !== undefined) document[`${side}Code`] = content
+        }
+      })
+      if (!removedFiles) return
       const nextDocuments = new Map(next.documents.map((document) => [document.id, document]))
       for (const document of documents) if (!nextDocuments.has(document.id)) discardViewState(document.id)
-      const detachedFiles = Object.keys(localFiles.files).filter((key) => !retained.has(key))
-      if (detachedFiles.length) localFiles.remove(...detachedFiles)
+      if (removedFiles.length) localFiles.remove(...removedFiles)
       pendingLoads.current.clear()
       // A controlled DiffEditor prop update emits Monaco change events too.
       setEditorCallbacks({})
@@ -259,36 +266,19 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     )))
   }, [activeDocumentId])
 
-  const applyLoadedFile = (documentId: string, type: 'original' | 'modified', request: symbol, name: string, content: string, opened?: OpenLocalFile) => {
-    const key = `${documentId}/${type}`
-    if (pendingLoads.current.get(key) !== request) return
-    pendingLoads.current.delete(key)
-    if (opened) localFiles.bind(key, opened)
-    else localFiles.remove(key)
-    const sourceId = fileSources.remember(opened ?? { name, content })
-    const updates = { [`${type}Code`]: content, [`${type}FileName`]: name, [`${type}SourceId`]: sourceId }
-    setDocuments((current) => current.map((document) => document.id === documentId ? { ...document, ...updates } : document))
-    if (selectedDocumentRef.current === documentId) {
-      setEditorContent((current) => type === 'original' ? { ...current, originalCode: content } : { ...current, modifiedCode: content })
-    }
-    showToast(t("文件加载成功: {value0}", { value0: name }))
-  }
-
   // 每侧只接受最近一次读取；切换标签时仅更新发起读取的文档。
-  const handleFileSelect = async (
-    event: React.ChangeEvent<HTMLInputElement>,
-    type: 'original' | 'modified'
-  ) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
+  const loadFile = async (type: 'original' | 'modified', file?: File) => {
     const documentId = activeDocumentId
     const key = `${documentId}/${type}`
     const request = Symbol()
     pendingLoads.current.set(key, request)
     try {
-      const text = await readLocalTextFile(file, localTextFileLimits.diff)
-      applyLoadedFile(documentId, type, request, file.name, text)
+      const opened = file
+        ? { name: file.name, content: await readLocalTextFile(file, localTextFileLimits.diff) }
+        : await openLocalFile(localTextFileLimits.diff)
+      if (pendingLoads.current.get(key) !== request) return
+      replaceSide(key, opened, fileSources.remember(opened))
+      showToast(t("文件加载成功: {value0}", { value0: opened.name }))
     } catch (error) {
       if (pendingLoads.current.get(key) === request) localFiles.reportLoadError(error)
     } finally {
@@ -296,23 +286,8 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     }
   }
 
-  const chooseFile = async (type: 'original' | 'modified') => {
-    if (!supportsFileWriteback()) {
-      document.getElementById('code-diff-' + type + '-file')?.click()
-      return
-    }
-    const documentId = activeDocumentId
-    const key = `${documentId}/${type}`
-    const request = Symbol()
-    pendingLoads.current.set(key, request)
-    try {
-      const opened = await openLocalFile(localTextFileLimits.diff)
-      applyLoadedFile(documentId, type, request, opened.name, opened.content, 'handle' in opened ? opened : undefined)
-    } catch (error) {
-      if (pendingLoads.current.get(key) === request) localFiles.reportLoadError(error)
-    } finally {
-      if (pendingLoads.current.get(key) === request) pendingLoads.current.delete(key)
-    }
+  const requestLoad = (type: 'original' | 'modified', file?: File) => {
+    fileSources.requestDiscard([`${activeDocumentId}/${type}`], () => void loadFile(type, file), 'replace')
   }
 
   // 生成统一视图的差异显示
@@ -476,14 +451,17 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     ...languageEditorOptions,
     originalAriaLabel: t("原始代码"),
     modifiedAriaLabel: t("修改代码"),
-    minimap: { enabled: true } as const,
+    minimap: { enabled: !compact },
+    lineNumbersMinChars: compact ? 2 : 5,
+    folding: !compact,
+    glyphMargin: !compact,
     fontSize: 14,
     wordWrap: 'on' as const,
     automaticLayout: true,
     scrollBeyondLastLine: false,
     renderIndicators: true,
     ignoreTrimWhitespace: ignoreWhitespace,
-    renderOverviewRuler: true,
+    renderOverviewRuler: !compact,
     splitViewDefaultRatio,
     diffWordWrap: 'on' as const,
     wordWrapOverride1: 'on' as const,
@@ -514,8 +492,16 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
             {filename && <span className="diff-side-filename" title={filename}>{filename}</span>}
           </span>
           <div className="diff-side-actions">
-            <input id={'code-diff-' + side + '-file'} type="file" hidden aria-label={loadLabel} onChange={(event) => handleFileSelect(event, side)} />
-            <button type="button" className="btn-small" aria-label={loadLabel} onClick={() => void chooseFile(side)}>{t('加载文件')}</button>
+            <input id={'code-diff-' + side + '-file'} type="file" hidden aria-label={loadLabel} onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (file) requestLoad(side, file)
+            }} />
+            <button type="button" className="btn-small" aria-label={loadLabel} disabled={Boolean(fileSources.busy || localFiles.savingFile)}
+              onClick={() => {
+                if (supportsFileWriteback()) requestLoad(side)
+                else document.getElementById('code-diff-' + side + '-file')?.click()
+              }}>{t('加载文件')}</button>
             <button type="button" className="btn-small" aria-label={isOriginal ? t('复制原始') : t('复制修改')} onClick={() => copyCode(content, isOriginal ? t('原始') : t('修改后'))} disabled={!content}>{t('复制')}</button>
             <LocalFileSave file={file} content={content}
               label={isOriginal ? t('保存原始文件') : t('保存修改文件')}
@@ -529,10 +515,11 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     </div>
   )
 
+  const diffCount = getDiffCount()
   const renderWorkspaceActions = () => <div className="diff-workspace-actions">
     {(originalCode || modifiedCode) && <div className="diff-navigation">
       <button onClick={navigateToPreviousDiff} className="btn-small" aria-label={t('上一个差异')} title={t('上一个差异')}>↑</button>
-      <span className="diff-count">{getDiffCount()} {t('处差异')}</span>
+      <span className="diff-count">{diffCount === 1 ? t('1 处差异') : `${diffCount} ${t('处差异')}`}</span>
       <button onClick={navigateToNextDiff} className="btn-small" aria-label={t('下一个差异')} title={t('下一个差异')}>↓</button>
     </div>}
     {viewMode === 'unified' && <button onClick={() => copyCode(generateUnifiedDiff(), t('差异'))} className="btn-small" disabled={!originalCode && !modifiedCode}>{t('复制差异')}</button>}
@@ -642,7 +629,8 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
       <hr className="tool-options-divider" />
       <button type="button" className="btn btn-secondary" onClick={clearSavedDraft}>{t("清除已保存草稿")}</button>
       </ToolOptions>
-      <button onClick={clearCode} className="btn btn-danger">
+      <button disabled={Boolean(fileSources.busy || localFiles.savingFile)}
+        onClick={() => fileSources.requestDiscard(sides.map((side) => `${activeDocumentId}/${side}`), clearCode, 'clear')} className="btn btn-danger">
         {t("清空")}</button>
     </div>
   )
@@ -656,7 +644,7 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     >
       <div className={isFullscreen ? 'diff-document-bar' : 'code-diff-tabs document-tabs diff-document-bar'}>
         {!isFullscreen && <>
-          <div className="code-diff-tab-list document-tab-list" role="tablist" aria-label={t('代码对比文档')}>
+          <div className="code-diff-tab-list document-tab-list" role="tablist" onKeyDown={navigateDocumentTabs} aria-label={t('代码对比文档')}>
             {documents.map((document) => (
               <DocumentTab
                 key={document.id}
@@ -707,6 +695,7 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
                 options={{
                   ...commonEditorOptions,
                   renderSideBySide: true,
+                  useInlineViewWhenSpaceIsLimited: false,
                   enableSplitViewResizing: true,
                 }}
                 onMount={createEditorMountHandler()}

@@ -2,6 +2,7 @@ import { t, useLocale } from '../i18n'
 import { describeSizeChange, getTextMetrics } from '../utils/textMetrics'
 import EditorLoading from '../components/EditorLoading'
 import EditorStatusBar from '../components/EditorStatusBar'
+import { navigateDocumentTabs } from '../utils/documentTabs'
 import DocumentTab from '../components/DocumentTab'
 import { useMemo, useState, useRef, useEffect, useCallback } from 'react'
 import Editor from '@monaco-editor/react'
@@ -304,7 +305,7 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
       hideHeader={isFullscreen}
     >
       {!isFullscreen && (
-        <div className="json-document-tabs document-tabs" role="tablist" aria-label={t("JSON 文档")}>
+        <div className="json-document-tabs document-tabs" role="tablist" onKeyDown={navigateDocumentTabs} aria-label={t("JSON 文档")}>
           <div className="json-document-tab-list document-tab-list">
             {documents.map((document) => (
               <DocumentTab
