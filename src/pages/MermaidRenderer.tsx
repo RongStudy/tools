@@ -12,6 +12,7 @@ import {
   useState,
   type ChangeEvent,
   type DragEvent,
+  type MouseEvent,
 } from 'react'
 import Editor from '@monaco-editor/react'
 import type { editor as MonacoEditorNamespace } from 'monaco-editor'
@@ -39,6 +40,7 @@ import { downloadFile } from '../utils/downloadFile'
 import { attachDragPan, attachZoomable, DIAGRAM_ZOOM_MIN as MIN_ZOOM, DIAGRAM_ZOOM_MAX as MAX_ZOOM, DIAGRAM_ZOOM_STEP as ZOOM_STEP } from '../utils/mermaidBlockViewer'
 import type { MarkdownLayout } from '../utils/markdownRenderer'
 import { syncMarkdownScroll } from '../utils/markdownScroll'
+import { decodeFragment, jumpToMarkdownAnchor } from '../utils/markdownAnchors'
 import './MermaidRenderer.css'
 import '../styles/markdownPreview.css'
 
@@ -176,6 +178,7 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   const workspaceRef = useRef<HTMLDivElement>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [syncScroll, setSyncScroll] = useState(true)
+  const scrollSync = useRef<ReturnType<typeof syncMarkdownScroll>>(undefined)
   const [isFileDragging, setIsFileDragging] = useState(false)
   const { showToast } = useToast()
   const [editorState, setEditorState] = useState<{
@@ -190,7 +193,12 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     const body = previewBodyRef.current
     const content = markdownPreviewRef.current
     if (!syncScroll || isFullscreen || !markdownRevision || !editor?.onDidScrollChange || !body || !content) return
-    return syncMarkdownScroll(editor, body, content)
+    const sync = syncMarkdownScroll(editor, body, content)
+    scrollSync.current = sync
+    return () => {
+      scrollSync.current = undefined
+      sync.dispose()
+    }
   }, [editorState, markdownPreviewRef, markdownRevision, syncScroll, isFullscreen])
 
   useEffect(() => {
@@ -445,6 +453,19 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     zoomView.current?.setZoom(zoom)
   }, [svg, activeDocumentId, isFullscreen, zoom])
 
+  const followMarkdownLink = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || (event.type === 'auxclick' && event.button !== 1)) return
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null
+    const href = link?.getAttribute('href')?.trim()
+    const body = previewBodyRef.current
+    if (!body || !href?.startsWith('#')) return
+    event.preventDefault()
+    const fragment = decodeFragment(href)
+    const target = jumpToMarkdownAnchor(event.currentTarget, body, fragment)
+    if (target) scrollSync.current?.alignAnchor(target)
+    else showToast(t('未找到 Markdown 锚点：{fragment}', { fragment }), 'info')
+  }
+
   const exportPreview = async (format: 'svg' | 'png' | 'html') => {
     const previewElement = markdownPreviewRef.current
     if (isExporting || (format === 'html' ? !canExportHtml || !previewElement : !canExportDiagram)) return
@@ -698,7 +719,7 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
             ref={previewBodyRef}
             className={`mermaid-preview-body ${svg ? 'has-diagram' : ''}`}
             style={syncScroll && markdownRevision && !isFullscreen ? { overflowAnchor: 'none' } : undefined}
-            tabIndex={svg ? 0 : undefined}
+            tabIndex={svg ? 0 : html ? -1 : undefined}
             aria-label={svg ? t('图表预览，可按住鼠标左键拖动') : undefined}
             data-testid="mermaid-preview-body"
           >
@@ -718,6 +739,8 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
                     className={`markdown-preview layout-${markdownLayout}`}
                     data-testid="markdown-preview"
                     ref={markdownPreviewRef}
+                    onClick={followMarkdownLink}
+                    onAuxClick={followMarkdownLink}
                     dangerouslySetInnerHTML={{ __html: html }}
                   />
                 ) : (

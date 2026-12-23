@@ -6,7 +6,7 @@ import { preview } from 'vite'
 
 const source = 'flowchart TD\n  A[Start] --> B[Inspect diagram details]\n  B --> C[Finish]'
 const longChart = source + Array.from({ length: 10 }, (_, i) => '\n  ' + (i ? 'N' + (i - 1) : 'C') + ' --> N' + i).join('')
-const markdown = '# Diagram\n\n```mermaid\n' + longChart + '\n```\n\nAfter the diagram'
+const markdown = '# Diagram\n\n[Jump](#配置-api)\n\n```mermaid\n' + longChart + '\n```\n\nAfter the diagram\n\n## 配置 API\n\n[Back](#diagram)'
 
 async function checkMarkdownScroll(page) {
   const text = Array.from({ length: 40 }, (_, i) => 'Paragraph ' + i).join('\n\n')
@@ -18,6 +18,18 @@ async function checkMarkdownScroll(page) {
   await page.locator('.mermaid-block.rendered svg').waitFor()
   const preview = page.locator('.mermaid-preview-body')
   const editor = page.locator('.mermaid-code-panel .monaco-editor').first()
+  const url = page.url()
+  await preview.getByRole('link', { name: 'Jump' }).click()
+  await editor.locator('.view-line').filter({ hasText: /配置\s+API/ }).first().waitFor()
+  const heading = preview.getByRole('heading', { name: '配置 API' })
+  assert.ok(Math.abs((await heading.boundingBox()).y - (await preview.boundingBox()).y - 12) < 2)
+  assert.equal(page.url(), url)
+  const jumped = await preview.evaluate((el) => el.scrollTop)
+  await editor.hover()
+  await page.mouse.wheel(0, 28)
+  await page.waitForFunction((top) => document.querySelector('.mermaid-preview-body').scrollTop > top, jumped)
+  await preview.getByRole('link', { name: 'Back' }).click()
+  assert.ok(Math.abs((await preview.locator('h1').boundingBox()).y - (await preview.boundingBox()).y - 12) < 2)
   for (const [selector, source] of [['.mermaid-block', 'flowchart'], ['img', 'TallPhoto']]) {
     const block = preview.locator(selector)
     await block.evaluate((el) => el.scrollIntoView({ block: 'center' }))
@@ -128,6 +140,8 @@ test('Mermaid SVG zoom and direct mouse panning across standalone, Markdown and 
   const exported = await browser.newPage()
   const htmlFile = await download
   await exported.setContent(await readFile(await htmlFile.path(), 'utf8'))
+  await exported.getByRole('link', { name: 'Jump' }).click()
+  await exported.waitForFunction(() => document.querySelector(':target')?.textContent === '配置 API' && scrollY > 0)
   const exportedSize = await inspect(exported.locator('.mermaid-block svg'))
   const previewSize = await inspect(inline.locator('svg'))
   assert.ok(Math.abs(exportedSize.height - previewSize.height) < 1)

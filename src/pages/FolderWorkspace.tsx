@@ -17,6 +17,7 @@ import { modelPath, useMonacoModels } from '../hooks/useMonacoModels'
 import { t, useLocale } from '../i18n'
 import { languageEditorOptions } from '../monaco/languageCapabilities'
 import { useAppTheme } from '../themeContext'
+import { jumpToMarkdownAnchor } from '../utils/markdownAnchors'
 import { downloadFile } from '../utils/downloadFile'
 import { canPickDirectory, checkWorkspaceFileSize, directoryErrorMessage, findWorkspaceFile, importDirectory, isDirectoryPermissionError, pickDirectory, readWorkspaceFile, workspaceFromHandle, type DirectoryEntry, type DirectoryHandle, type DirectoryWorkspace, type WorkspaceText } from '../utils/localDirectory'
 import { fileBytesMatch, isFilePickerCancelled, localSourceStatus, localSourceStatusLabel, writeLocalFile, type LocalSourceStatus } from '../utils/localFile'
@@ -76,32 +77,6 @@ function resolvePreviewLink(currentPath: string, href: string): PreviewNavigatio
   return { path: parts.join('/'), fragment }
 }
 
-function findPreviewAnchor(container: HTMLElement, fragment: string) {
-  const named = Array.from(container.querySelectorAll<HTMLElement>('[id], a[name]'))
-    .find((element) => element.id === fragment || element.getAttribute('name') === fragment)
-  if (named) return named
-
-  // Generated Markdown headings have no IDs. Match the slugs used by common Markdown links.
-  const used = new Set<string>()
-  const nextSuffix = new Map<string, number>()
-  for (const heading of container.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')) {
-    const base = (heading.textContent ?? '').trim().toLowerCase()
-      .replace(/[^\p{L}\p{M}\p{N}\p{S}_\- ]/gu, '')
-      .replace(/ /g, '-')
-    let slug = base
-    if (used.has(base)) {
-      let suffix = nextSuffix.get(base) ?? 1
-      do {
-        slug = `${base}-${suffix}`
-        suffix++
-      } while (used.has(slug))
-      nextSuffix.set(base, suffix)
-    }
-    if (slug === fragment) return heading
-    used.add(slug)
-  }
-}
-
 type MarkdownPreviewProps = {
   path: string
   content: string
@@ -124,16 +99,10 @@ function MarkdownPreview({ path, content, navigation, onNavigate }: MarkdownPrev
     handledNavigation.current = navigation
     const fragment = navigation.fragment
     const container = markdownPreviewRef.current
-    const anchor = fragment && container ? findPreviewAnchor(container, fragment) : undefined
-    if (anchor) {
-      if (!anchor.hasAttribute('tabindex') && anchor.tabIndex < 0) anchor.tabIndex = -1
-      anchor.focus({ preventScroll: true })
-      anchor.scrollIntoView?.({ block: 'start' })
-    } else {
-      region.focus({ preventScroll: true })
-      if (!fragment) region.scrollTop = 0
-      else if (!error) showToast(t('未找到 Markdown 锚点：{fragment}', { fragment }), 'info')
-    }
+    if (container && jumpToMarkdownAnchor(container, region, fragment ?? '')) return
+    region.focus({ preventScroll: true })
+    if (!fragment) region.scrollTop = 0
+    else if (!error) showToast(t('未找到 Markdown 锚点：{fragment}', { fragment }), 'info')
   }, [navigation, html, error, loading, markdownPreviewRef, showToast])
 
   function followLink(event: MouseEvent<HTMLDivElement>) {

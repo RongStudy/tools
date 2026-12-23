@@ -1,4 +1,5 @@
 import type { editor as Monaco } from 'monaco-editor'
+import { scrollToAnchor } from './markdownAnchors'
 
 type Point = { source: number; preview: number }
 type Side = keyof Point
@@ -52,6 +53,28 @@ function measure(editor: Monaco.IStandaloneCodeEditor, body: HTMLElement, conten
   return points
 }
 
+// Shift the nearby source positions together so jumping to a heading does
+// not compress a multi-screen diagram into a few pixels of source scroll.
+function withAnchor(points: Point[], source: number, preview: number) {
+  const end = points.at(-1)
+  if (!end || source <= 0 || preview <= 0 || source >= end.source || preview >= end.preview) return points
+  const original = interpolate(points, 'preview', preview)
+  const shift = source - original
+  if (Math.abs(shift) < 1) return points
+  // Taper the shift to zero at the boundaries or four shift lengths away.
+  const radius = 4 * Math.abs(shift)
+  const left = Math.min(radius, original)
+  const right = Math.min(radius, end.source - original)
+  const adjusted = points.map(point => {
+    const distance = point.source - original
+    const weight = Math.max(0, 1 - Math.abs(distance) / (distance < 0 ? left : right))
+    return { source: point.source + shift * weight, preview: point.preview }
+  })
+  const index = adjusted.findIndex(point => point.preview >= preview)
+  if (adjusted[index].preview !== preview) adjusted.splice(index, 0, { source, preview })
+  return adjusted
+}
+
 function interpolate(points: Point[], from: Side, offset: number) {
   const to = from === 'source' ? 'preview' : 'source'
   let low = 0
@@ -68,32 +91,53 @@ function interpolate(points: Point[], from: Side, offset: number) {
 }
 
 export function syncMarkdownScroll(editor: Monaco.IStandaloneCodeEditor, body: HTMLElement, content: HTMLElement) {
+  let measured: Point[] = []
   let points: Point[] = []
   let frame = 0
   let writingEditor = false
   let previewTop = body.scrollTop
+  let anchor: HTMLElement | undefined
 
   const followEditor = () => {
+    anchor = undefined
     if (!points.length) return
     body.scrollTop = interpolate(points, 'source', editor.getScrollTop())
     previewTop = body.scrollTop
   }
-  const followPreview = () => {
-    if (!points.length || body.scrollTop === previewTop) return
-    previewTop = body.scrollTop
+  const setEditorTop = (top: number) => {
     writingEditor = true
     try {
-      editor.setScrollTop(interpolate(points, 'preview', previewTop))
+      editor.setScrollTop(top)
     } finally {
       writingEditor = false
     }
+  }
+  const followPreview = () => {
+    if (body.scrollTop === previewTop) return
+    anchor = undefined
+    previewTop = body.scrollTop
+    if (points.length) setEditorTop(interpolate(points, 'preview', previewTop))
+  }
+  // Keep the block start aligned while images/diagrams above it finish rendering.
+  const alignAnchor = (target: HTMLElement) => {
+    const block = target.closest<HTMLElement>('[data-md-lines]')
+    const line = Number(block?.dataset.mdLines?.split(':')[0])
+    if (target !== body && (!Number.isInteger(line) || line < 1 || line > (editor.getModel()?.getLineCount() ?? 0))) return
+    anchor = target
+    previewTop = body.scrollTop
+    setEditorTop(target === body ? 0 : Math.max(0, editor.getTopForLineNumber(line) - 12))
+    points = withAnchor(measured, editor.getScrollTop(), previewTop)
   }
   const refresh = () => {
     if (frame) return
     frame = requestAnimationFrame(() => {
       frame = 0
-      points = measure(editor, body, content)
-      followEditor()
+      measured = measure(editor, body, content)
+      points = measured
+      if (anchor && body.contains(anchor)) {
+        if (anchor !== body) scrollToAnchor(body, anchor)
+        alignAnchor(anchor)
+      } else followEditor()
     })
   }
   const scroll = editor.onDidScrollChange((event) => {
@@ -108,7 +152,7 @@ export function syncMarkdownScroll(editor: Monaco.IStandaloneCodeEditor, body: H
   observer.observe(content)
   body.addEventListener('scroll', followPreview)
   refresh()
-  return () => {
+  const dispose = () => {
     cancelAnimationFrame(frame)
     observer.disconnect()
     body.removeEventListener('scroll', followPreview)
@@ -116,4 +160,5 @@ export function syncMarkdownScroll(editor: Monaco.IStandaloneCodeEditor, body: H
     resize.dispose()
     layout.dispose()
   }
+  return { alignAnchor, dispose }
 }

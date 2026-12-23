@@ -613,6 +613,26 @@ describe('MermaidRenderer', () => {
     expect(preview).toHaveClass('layout-full')
   })
 
+  it('文内链接在当前预览中跳转，支持中文、重复标题、手写锚点和返回顶部', async () => {
+    writeExpiringStorage('dev-tools:mermaid-renderer:draft', [
+      '# 目录', '[**第二节**](#%E9%85%8D%E7%BD%AE-api-1)', '[自定义](#custom)', '[顶部](#)', '[无效](#missing)',
+      '## 配置 API', '## 配置 `API`', '<a name="custom"></a>',
+    ].join('\n\n'))
+    render(<ToastProvider><MermaidRenderer /></ToastProvider>)
+    const preview = await screen.findByTestId('markdown-preview')
+    const body = screen.getByTestId('mermaid-preview-body')
+    const headings = preview.querySelectorAll('h2')
+    expect(fireEvent.click(screen.getByText('第二节'))).toBe(false)
+    expect(headings[1]).toHaveFocus()
+    expect(fireEvent.click(screen.getByText('自定义'))).toBe(false)
+    expect(preview.querySelector('a[name]')).toHaveFocus()
+    body.scrollTop = 300
+    expect(fireEvent.click(screen.getByText('顶部'))).toBe(false)
+    expect(body.scrollTop).toBe(0)
+    expect(fireEvent.click(screen.getByText('无效'))).toBe(false)
+    expect(screen.getByRole('button', { name: '关闭通知：未找到 Markdown 锚点：missing' })).toBeVisible()
+  })
+
   it('Markdown 模式导出 HTML 与当前显示布局一致', async () => {
     let capturedBlob: Blob | null = null
     const revokeObjectURL = vi.fn()
@@ -630,7 +650,7 @@ describe('MermaidRenderer', () => {
     await screen.findByRole('img', { name: 'Mermaid 图表预览' })
 
     fireEvent.change(screen.getByLabelText('内容编辑器'), {
-      target: { value: '# 导出测试' },
+      target: { value: '# 导出测试\n\n[第二节](#配置-api-1)\n\n## 配置 API\n\n## 配置 API' },
     })
     await screen.findByTestId('markdown-preview')
 
@@ -639,7 +659,9 @@ describe('MermaidRenderer', () => {
     await waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(1))
     let text = await capturedBlob!.text()
     expect(text).toContain('max-width:none')
-    expect(text).toContain('<h1>导出测试</h1>')
+    expect(text).toContain('<h1 id="导出测试">导出测试</h1>')
+    expect(text).toContain('<h2 id="配置-api-1">配置 API</h2>')
+    expect(text).toContain('href="#%E9%85%8D%E7%BD%AE-api-1"')
 
     // 切换为居中 → 导出 HTML 居中样式
     openOptions('预览选项')

@@ -121,6 +121,8 @@ Scratch Pad, Code Diff, and Mermaid / Markdown can load local text files. Scratc
 
 In Mermaid / Markdown, select or drop a local document to preview it. Export diagrams as SVG or PNG and Markdown as HTML. Embedded diagrams use their full height in both Markdown previews. Drag vertically to scroll the document or horizontally to pan a wide diagram.
 
+Link to a heading such as `## Setup Guide` with `[Setup](#setup-guide)`. Repeated headings use suffixes such as `#setup-guide-1`. Both Markdown previews and exported HTML support these links, explicit HTML anchors, and `[Back to top](#)`.
+
 ### Network access
 
 Forge processes text and generates or decodes QR codes in the browser. The build includes Monaco Editor and its language workers.

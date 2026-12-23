@@ -1,6 +1,7 @@
 import { t, type Locale } from '../i18n'
 import type { AppTheme } from '../themeContext'
 import type { MarkdownLayout } from './markdownRenderer'
+import { prepareExportAnchors } from './markdownAnchors'
 
 const downloadBlob = (blob: Blob, filename: string) => {
   const url = URL.createObjectURL(blob)
@@ -80,6 +81,7 @@ export const downloadMarkdownHtml = async (previewElement: HTMLDivElement, layou
     block.replaceChildren(svg)
   }
 
+  prepareExportAnchors(preview)
   const title = t("Markdown 导出")
   const { markdownExportBaseStyles, markdownExportHighlightStyles } = await import('./markdownRenderer')
   const mathStyles = preview.querySelector('.katex')
