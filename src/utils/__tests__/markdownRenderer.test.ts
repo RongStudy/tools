@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify'
 import { describe, expect, it } from 'vitest'
 import {
   markdownExportBaseStyles,
@@ -46,10 +47,35 @@ describe('renderMarkdown', () => {
     expect(html).toContain('language-ts')
   })
 
+  it('isolates Markdown from hooks installed by other renderers', () => {
+    const hook = (node: Element) => { if (node.tagName === 'A') node.setAttribute('title', 'other renderer') }
+    DOMPurify.addHook('afterSanitizeAttributes', hook)
+    try {
+      const { html } = renderMarkdown('[link](https://example.org/)')
+      expect(html).toContain('href="https://example.org/"')
+      expect(html).not.toContain('other renderer')
+    } finally {
+      DOMPurify.removeHook('afterSanitizeAttributes', hook)
+    }
+  })
+
   it('移除危险 HTML', () => {
     const { html } = renderMarkdown('<script>alert(1)</script>\n\n**safe**')
     expect(html).not.toContain('<script')
     expect(html).toContain('<strong>safe</strong>')
+  })
+
+  it.each([true, false])('filters raw SVG, event attributes and script URLs (source lines: %s)', (lines) => {
+    const source = [
+      '<img src=x onerror=alert(1)>',
+      '[click](javascript:alert(1))',
+      '<svg><title>Raw SVG</title></svg>',
+      '[Docs](https://example.org/docs)',
+    ].join('\n\n')
+    const { html } = renderMarkdown(source, lines)
+    expect(html).not.toMatch(/onerror|javascript:|<svg/i)
+    expect(html).toContain('href="https://example.org/docs"')
+    expect(html).toContain('click')
   })
 
   it('注释中的 Mermaid 箭头不会提前结束隐藏模板', () => {
@@ -79,6 +105,14 @@ describe('renderMarkdown', () => {
     preview.innerHTML = html
     expect(preview.textContent).toBe('正式正文\n后续正文\n')
     expect(preview.querySelector('pre, table, .mermaid-block')).toBeNull()
+  })
+
+  it('keeps source lines aligned across repeated comments and a final line without a newline', () => {
+    const source = '<!-- comment -->\n\n## Body\n\n'.repeat(500) + '<!-- final -->'
+    const { html } = renderMarkdown(source, true)
+    expect(html.match(/<h2 /g)).toHaveLength(500)
+    expect(html).toContain('data-md-lines="1999:1999">Body</h2>')
+    expect(html).not.toContain('comment')
   })
 
   it('保持普通、行内和连续注释的结束位置', () => {

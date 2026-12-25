@@ -96,6 +96,10 @@ The executable bundles the web app and runs on its own. Local tools work offline
 - Autosave is on by default with a **two-day** retention period. In **Settings → Draft storage**, turn autosave off or set a retention period from **1 to 365 days**. Existing drafts keep their expiration when you turn autosave off.
 - After you select **Save draft settings**, the new retention period applies on the next autosave. Each save resets the expiry. The browser removes expired drafts when Forge next reads them.
 - Autosave covers JSON Format, Code Diff, Scratch Pad, and Mermaid / Markdown.
+- Forge tries localStorage first. If a draft exceeds the quota, Forge stores it in IndexedDB and keeps a small reference in localStorage. Older versions cannot read these drafts. Back up any unsaved edits before refreshing older tabs.
+- If the saved draft cannot be read, choose **Use without saving**. Temporary mode leaves that draft untouched, does not sync with other tabs, and does not store file handles. Export or copy your edits before reloading to retry recovery.
+- If another tab clears a draft while you have unsaved edits, those edits stay in this tab. Autosave pauses until you edit again.
+- If saving fails, export or copy your edits before leaving. Imported file contents and changes to those files stay out of both draft stores.
 - Saved drafts sync between tabs for the same tool within the same browser and site. Forge checks for the latest saved version when you return to a tab and preserves any pending edits in that tab.
 - Use **Clear saved draft** in the tool's options menu to remove its saved draft. The current editor contents stay open. With autosave enabled, your next edit starts a new draft.
 - Drafts, language, theme, and navigation order are stored in the current browser. A different browser, hostname, or port uses separate storage. Clearing site data deletes drafts.

@@ -53,6 +53,18 @@ describe('localFile', () => {
     expect([...disk.bytes]).toEqual([...new TextEncoder().encode('\ufeff原文')])
   })
 
+  it('requests an exclusive writer and aborts if the disk changes while staging bytes', async () => {
+    const disk = memoryLocalFile('note.txt', 'before')
+    const opened = await openWritable(disk)
+    disk.write.mockImplementationOnce(async () => { disk.setDisk('remote') })
+
+    await expect(writeLocalFile(opened, 'local')).rejects.toMatchObject({ code: 'conflict' })
+    expect(disk.handle.createWritable).toHaveBeenCalledWith(expect.objectContaining({ mode: 'exclusive' }))
+    expect(disk.abort).toHaveBeenCalledOnce()
+    expect(disk.close).not.toHaveBeenCalled()
+    expect(disk.text).toBe('remote')
+  })
+
   it.each(['write', 'close'] as const)('%s 失败时保留磁盘和保存基线，允许重试', async (operation) => {
     const disk = memoryLocalFile('note.txt', '原文')
     const opened = await openWritable(disk)

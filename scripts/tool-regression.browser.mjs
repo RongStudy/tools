@@ -375,3 +375,420 @@ test('Chrome MV3 starts, loads local Monaco, and preserves a hash route on reloa
   await checkMonacoSanitizer(page, extension)
   assert.equal(new URL(page.url()).hash, '#/json')
 })
+
+test('Scratch Pad releases closed models and retries a full draft store before leaving', { timeout: 45_000, skip: browserName !== 'chromium' }, async (t) => {
+  const server = await servePages()
+  t.after(() => server.close())
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport })
+  await page.goto(server.url + 'scratch-pad/')
+  const input = page.locator('.scratch-pad .monaco-editor').first().getByRole('textbox')
+  await replaceEditor(page, input, 'base document')
+  const asset = (await readdir('dist/web/assets')).find((file) => /^editor-.*\.js$/.test(file))
+  await page.evaluate(async (asset) => {
+    const module = await import('/tools/assets/' + asset)
+    const { editor } = Object.values(module).find((entry) => entry?.editor?.getModels && entry.languages)
+    window.scratchModelCount = () => editor.getModels().filter((model) => model.uri.path.startsWith('/scratch/')).length
+  }, asset)
+  for (let i = 0; i < 3; i++) {
+    await page.getByRole('button', { name: 'New text' }).click()
+    await page.waitForFunction(() => window.scratchModelCount() === 2)
+    await page.locator('.scratch-pad .document-tab.is-active .document-tab-close').click()
+    await page.waitForFunction(() => window.scratchModelCount() === 1)
+    await page.locator('[data-tool-path="/json"]').click()
+    await page.getByRole('textbox', { name: 'JSON input' }).waitFor()
+    await page.locator('[data-tool-path="/scratch-pad"]').click()
+    await page.locator('.scratch-pad .view-lines').getByText(/base.document/).waitFor()
+  }
+
+  const key = 'dev-tools:scratch-pad:draft'
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  // Exercise the failure path when no alternate store is available.
+  await page.evaluate(() => Object.defineProperty(window, 'indexedDB', { value: undefined }))
+  await fillLocalStorage(page)
+  const latest = 'updated draft '.repeat(200)
+  await replaceEditor(page, input, latest)
+  await page.locator('.toast-message').filter({ hasText: 'Failed to save the draft' }).waitFor()
+  const leave = () => page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+  assert.equal(await leave(), false)
+  assert.ok(await page.evaluate((key) => localStorage.getItem(key).includes('base document'), key))
+  await page.evaluate(() => localStorage.removeItem('padding'))
+  assert.equal(await leave(), true)
+  assert.equal(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).value.documents[0].panes[0].content, key), latest)
+})
+
+async function fillLocalStorage(page) {
+  await page.evaluate(() => {
+    // Leave 1–2 KiB for settings and the small fallback reference.
+    let used = 0
+    for (let size = 8 * 1024 * 1024; size >= 1024; size /= 2) {
+      try {
+        localStorage.setItem('padding', 'x'.repeat(used + size))
+        used += size
+      } catch (error) {
+        if (error.name !== 'QuotaExceededError') throw error
+      }
+    }
+    localStorage.setItem('padding', 'x'.repeat(used - 1024))
+  })
+}
+
+async function readLargeDraft(page, key, id) {
+  return page.evaluate(async ([key, id]) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('dev-tools:large-drafts')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    try {
+      return await new Promise((resolve, reject) => {
+        const read = db.transaction('drafts').objectStore('drafts').get([key, id])
+        read.onsuccess = () => resolve(read.result?.serialized)
+        read.onerror = () => reject(read.error)
+      })
+    } finally {
+      db.close()
+    }
+  }, [key, id])
+}
+
+async function abortNextDraftDelete(page) {
+  await page.evaluate(() => {
+    window.abortedDraftDelete = false
+    const remove = IDBObjectStore.prototype.delete
+    IDBObjectStore.prototype.delete = function (...args) {
+      const request = remove.apply(this, args)
+      if (this.name === 'drafts') {
+        IDBObjectStore.prototype.delete = remove
+        request.onsuccess = () => { this.transaction.abort(); window.abortedDraftDelete = true }
+      }
+      return request
+    }
+  })
+}
+
+test('clearing removes retired draft bodies after failed cleanup and reload', { timeout: 45_000, skip: browserName !== 'chromium' }, async (t) => {
+  const server = await servePages()
+  t.after(() => server.close())
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport })
+  page.setDefaultTimeout(10_000)
+  const key = 'dev-tools:scratch-pad:draft'
+  const reference = key + ':indexedDB'
+  const input = page.locator('.scratch-pad .monaco-editor').first().getByRole('textbox')
+  await page.goto(server.url + 'scratch-pad/')
+  await input.waitFor()
+  await fillLocalStorage(page)
+  const ids = []
+  for (const text of ['first', 'second']) {
+    await replaceEditor(page, input, text + '\n' + 'x'.repeat(8192))
+    await page.waitForFunction(([key, ids]) => {
+      const id = JSON.parse(localStorage.getItem(key))?.id
+      return id && !ids.includes(id)
+    }, [reference, ids])
+    if (ids.length) await page.waitForFunction(() => window.abortedDraftDelete)
+    ids.push(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).id, reference))
+    await abortNextDraftDelete(page)
+  }
+  await replaceEditor(page, input, 'small')
+  await page.waitForFunction(() => window.abortedDraftDelete)
+  await page.reload()
+  await page.locator('.scratch-pad .view-lines').getByText('small').waitFor()
+  for (const id of ids) assert.ok(await readLargeDraft(page, key, id))
+  const clear = async () => {
+    const button = page.getByRole('button', { name: 'Clear saved draft' })
+    if (!await button.isVisible()) await page.getByRole('button', { name: 'Editor options' }).click()
+    await button.click()
+  }
+  await page.evaluate(() => Object.defineProperty(window, 'indexedDB', { configurable: true, value: undefined }))
+  await clear()
+  await page.locator('.toast-message').filter({ hasText: 'Couldn’t clear' }).waitFor()
+  assert.match(await page.evaluate(key => localStorage.getItem(key), key), /small/)
+  await page.reload()
+  await page.locator('.scratch-pad .view-lines').getByText('small').waitFor()
+  await abortNextDraftDelete(page)
+  await clear()
+  await page.locator('.toast-message').filter({ hasText: 'Couldn’t clear' }).waitFor()
+  assert.match(await page.evaluate(key => localStorage.getItem(key), key), /small/)
+  for (const id of ids) assert.ok(await readLargeDraft(page, key, id))
+  await clear()
+  await page.locator('.toast-message').filter({ hasText: 'Saved draft cleared' }).waitFor()
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), key), null)
+  for (const id of ids) assert.equal(await readLargeDraft(page, key, id), undefined)
+})
+
+test('delayed clear preserves a newer IndexedDB draft published by another tab', { timeout: 35_000, skip: browserName !== 'chromium' }, async (t) => {
+  const server = await servePages()
+  t.after(() => server.close())
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const context = await browser.newContext({ viewport })
+  context.setDefaultTimeout(10_000)
+  const page = await context.newPage()
+  const other = await context.newPage()
+  const key = 'dev-tools:scratch-pad:draft'
+  const reference = key + ':indexedDB'
+  const url = server.url + 'scratch-pad/'
+  const input = tab => tab.locator('.scratch-pad .monaco-editor').first().getByRole('textbox')
+  await page.goto(url)
+  await input(page).waitFor()
+  await fillLocalStorage(page)
+  await replaceEditor(page, input(page), 'old\n' + 'a'.repeat(8192))
+  await page.waitForFunction(key => localStorage.getItem(key), reference)
+  const original = await page.evaluate(key => localStorage.getItem(key), reference)
+  await other.goto(url)
+  await other.locator('.scratch-pad .view-lines').getByText('old').waitFor()
+  await page.evaluate(() => {
+    const open = IDBFactory.prototype.open
+    IDBFactory.prototype.open = function (...args) {
+      const request = open.apply(this, args)
+      if (args[0] === 'dev-tools:large-drafts') {
+        IDBFactory.prototype.open = open
+        request.addEventListener('success', event => {
+          event.stopImmediatePropagation()
+          window.resumeClear = () => request.onsuccess(event)
+        })
+      }
+      return request
+    }
+  })
+  await page.getByRole('button', { name: 'Editor options' }).click()
+  await page.getByRole('button', { name: 'Clear saved draft' }).click()
+  await page.waitForFunction(() => !!window.resumeClear)
+  await replaceEditor(other, input(other), 'newer\n' + 'b'.repeat(8192))
+  await other.waitForFunction(([key, old]) => localStorage.getItem(key) !== old, [reference, original])
+  const updated = await other.evaluate(key => localStorage.getItem(key), reference)
+  await page.evaluate(() => window.resumeClear())
+  await page.locator('.toast-message').filter({ hasText: 'Couldn’t clear' }).waitFor()
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), reference), updated)
+  assert.match(await readLargeDraft(page, key, JSON.parse(updated).id), /newer/)
+  await page.reload()
+  await page.locator('.scratch-pad .view-lines').getByText('newer').waitFor()
+})
+
+test('expiry in a second tab keeps pending edits for local and IndexedDB drafts', { timeout: 45_000, skip: browserName !== 'chromium' }, async (t) => {
+  const server = await servePages()
+  t.after(() => server.close())
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const key = 'dev-tools:scratch-pad:draft'
+  for (const large of [false, true]) {
+    const context = await browser.newContext({ viewport })
+    context.setDefaultTimeout(10_000)
+    const page = await context.newPage()
+    const other = await context.newPage()
+    const url = server.url + 'scratch-pad/'
+    const storageKey = large ? key + ':indexedDB' : key
+    const input = page.locator('.scratch-pad .monaco-editor').first().getByRole('textbox')
+    const suffix = large ? '\n' + 'a'.repeat(8192) : ''
+    await page.goto(url)
+    if (large) await fillLocalStorage(page)
+    await replaceEditor(page, input, 'previous' + suffix)
+    await page.waitForFunction(key => localStorage.getItem(key), storageKey)
+    await other.goto(url)
+    await other.locator('.scratch-pad .view-lines').getByText('previous').waitFor()
+    await page.bringToFront()
+    const expires = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).expiresAt, storageKey)
+    for (const tab of [page, other]) await tab.clock.setFixedTime(new Date(expires + 1000))
+    await page.evaluate(key => {
+      window.addEventListener('storage', event => {
+        if (event.key === key && event.newValue === null) window.expiredDraft = true
+      })
+    }, storageKey)
+    await replaceEditor(page, input, 'pending' + suffix)
+    await other.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await page.waitForFunction(key => window.expiredDraft && localStorage.getItem(key), storageKey)
+    await page.reload()
+    await page.locator('.scratch-pad .view-lines').getByText('pending').waitFor()
+    await context.close()
+  }
+})
+
+test('large drafts survive quota, tab sync, refresh, disabled autosave and clearing', { timeout: 45_000, skip: browserName !== 'chromium' }, async (t) => {
+  const server = await servePages()
+  t.after(() => server.close())
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const context = await browser.newContext({ viewport })
+  context.setDefaultTimeout(10_000)
+  const page = await context.newPage()
+  const other = await context.newPage()
+  const url = server.url + 'scratch-pad/'
+  const key = 'dev-tools:scratch-pad:draft'
+  const reference = key + ':indexedDB'
+  const settings = 'dev-tools:draft-retention-days'
+  const editor = page.locator('.scratch-pad .monaco-editor').first()
+  const input = editor.getByRole('textbox')
+  const lines = (tab) => tab.locator('.scratch-pad .view-lines')
+  await page.goto(url)
+  await replaceEditor(page, input, 'original')
+  await page.waitForFunction((key) => localStorage.getItem(key)?.includes('original'), key)
+  await other.goto(url)
+  await lines(other).getByText('original').waitFor()
+  await fillLocalStorage(page)
+  await replaceEditor(page, input, 'firstVersion\n' + 'a'.repeat(8192))
+  await page.waitForFunction((key) => localStorage.getItem(key), reference)
+  assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), null)
+  await lines(other).getByText('firstVersion').waitFor()
+  const first = await page.evaluate((key) => localStorage.getItem(key), reference)
+  await replaceEditor(page, input, 'secondVersion\n' + 'a'.repeat(8192))
+  await lines(other).getByText('secondVersion').waitFor()
+  const second = await page.evaluate((key) => localStorage.getItem(key), reference)
+  assert.notEqual(first, second)
+  await other.close()
+
+  await page.evaluate((settings) => localStorage.setItem(settings, JSON.stringify({ enabled: false, days: 7 })), settings)
+  await page.reload()
+  await lines(page).getByText('secondVersion').waitFor()
+  await replaceEditor(page, input, 'private')
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  assert.equal(await page.evaluate((key) => localStorage.getItem(key), reference), second)
+  await page.evaluate((settings) => localStorage.removeItem(settings), settings)
+  await page.reload()
+  await lines(page).getByText('secondVersion').waitFor()
+
+  await page.getByRole('button', { name: 'Editor options' }).click()
+  const clear = page.getByRole('button', { name: 'Clear saved draft' })
+  const { id } = JSON.parse(second)
+  await abortNextDraftDelete(page)
+  await clear.click()
+  await page.locator('.toast-message').filter({ hasText: 'Couldn’t clear the saved draft' }).waitFor()
+  assert.equal(await page.locator('.toast-success').count(), 0)
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), reference), second)
+  assert.match(await readLargeDraft(page, key, id), /secondVersion/)
+  await page.locator('.toast-error .toast-dismiss').click()
+  if (!await clear.isVisible()) await page.getByRole('button', { name: 'Editor options' }).click()
+  await clear.click()
+  await page.locator('.toast-message').filter({ hasText: 'Saved draft cleared' }).waitFor()
+  assert.equal(await page.evaluate((key) => localStorage.getItem(key), reference), null)
+  assert.equal(await readLargeDraft(page, key, id), undefined)
+  await lines(page).getByText('secondVersion').waitFor()
+  await page.keyboard.press('Escape')
+  await replaceEditor(page, input, 'thirdVersion\n' + 'c'.repeat(8192))
+  await page.waitForFunction((key) => localStorage.getItem(key), reference)
+  await page.evaluate(() => localStorage.removeItem('padding'))
+  await replaceEditor(page, input, 'small again')
+  await page.waitForFunction(([key, ref]) => localStorage.getItem(key)?.includes('small again') && !localStorage.getItem(ref), [key, reference])
+  await page.reload()
+  await lines(page).getByText(/small.again/).waitFor()
+  assert.equal(await page.locator('.toast-error').count(), 0)
+})
+
+test('large drafts exclude local file text, support retry and expire on the next visit', { timeout: 45_000, skip: browserName !== 'chromium' }, async (t) => {
+  const server = await servePages()
+  t.after(() => server.close())
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport })
+  page.setDefaultTimeout(12_000)
+  const key = 'dev-tools:scratch-pad:draft'
+  const reference = key + ':indexedDB'
+  await page.goto(server.url + 'scratch-pad/')
+  const editor = page.locator('.scratch-pad .monaco-editor').first()
+  await editor.waitFor()
+  await fillLocalStorage(page)
+  await replaceEditor(page, editor.getByRole('textbox'), 'memory document\n' + 'x'.repeat(8192))
+  await page.waitForFunction((key) => localStorage.getItem(key), reference)
+  const first = await page.evaluate((key) => localStorage.getItem(key), reference)
+  await page.locator('.scratch-pad input[type=file]').first().setInputFiles({
+    name: 'fixture.txt', mimeType: 'text/plain', buffer: Buffer.from('FILE_BODY'),
+  })
+  await editor.locator('.view-lines').getByText('FILE_BODY').waitFor()
+  await page.waitForFunction(([key, first]) => localStorage.getItem(key) !== first, [reference, first])
+  const id = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).id, reference)
+  const stored = await readLargeDraft(page, key, id)
+  assert.match(stored, /memory document/)
+  assert.match(stored, /fixture.txt/)
+  assert.doesNotMatch(stored, /FILE_BODY/)
+
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('block-drafts')) return
+    const original = window.indexedDB
+    Object.defineProperty(window, 'indexedDB', { configurable: true, value: undefined })
+    window.restoreDraftStorage = () => Object.defineProperty(window, 'indexedDB', { configurable: true, value: original })
+  })
+  await page.evaluate(() => sessionStorage.setItem('block-drafts', 'once'))
+  await page.reload()
+  await page.getByText('Could not read the saved draft. Try again.').waitFor()
+  assert.equal(await editor.count(), 0)
+  await page.getByRole('button', { name: 'Use without saving' }).click()
+  await page.getByText(/Temporary mode/).waitFor()
+  await replaceEditor(page, editor.getByRole('textbox'), 'temporary')
+  await page.getByRole('button', { name: 'Editor options' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Clear saved draft' }).count(), 0)
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => { window.restoreDraftStorage(); window.dispatchEvent(new Event('pagehide')) })
+  assert.equal(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), false)
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), key), null)
+  assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).id, reference), id)
+  assert.equal(await readLargeDraft(page, key, id), stored)
+  page.once('dialog', dialog => dialog.accept())
+  await page.reload()
+  await page.getByText('Could not read the saved draft. Try again.').waitFor()
+  await page.evaluate(() => { window.restoreDraftStorage(); sessionStorage.removeItem('block-drafts') })
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await editor.waitFor()
+  const restored = await page.evaluate((key) => localStorage.getItem(key), reference)
+  await page.getByRole('tab', { name: 'Text 1' }).click()
+  await editor.locator('.view-lines').getByText(/memory.document/).waitFor()
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await page.waitForFunction(([key, previous]) => localStorage.getItem(key) !== previous, [reference, restored])
+  const expiresAt = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).expiresAt, reference)
+  await page.clock.setFixedTime(new Date(expiresAt + 1000))
+  await page.reload()
+  await editor.waitFor()
+  assert.equal(await page.evaluate((key) => localStorage.getItem(key), reference), null)
+  assert.equal(await page.getByRole('tab', { name: 'fixture.txt' }).count(), 0)
+})
+
+test('an aborted large draft or failed handoff keeps the previous draft and retries the pending edit', { timeout: 45_000, skip: browserName !== 'chromium' }, async (t) => {
+  const server = await servePages()
+  t.after(() => server.close())
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport })
+  page.setDefaultTimeout(10_000)
+  const key = 'dev-tools:scratch-pad:draft'
+  const reference = key + ':indexedDB'
+  await page.goto(server.url + 'scratch-pad/')
+  const editor = page.locator('.scratch-pad .monaco-editor').first()
+  await replaceEditor(page, editor.getByRole('textbox'), 'previous')
+  await page.waitForFunction((key) => localStorage.getItem(key)?.includes('previous'), key)
+  await fillLocalStorage(page)
+  await page.evaluate((key) => {
+    const add = IDBObjectStore.prototype.add
+    IDBObjectStore.prototype.add = function (...args) {
+      const request = add.apply(this, args)
+      if (this.name === 'drafts') {
+        IDBObjectStore.prototype.add = add
+        request.onsuccess = () => this.transaction.abort()
+      }
+      return request
+    }
+    const remove = Storage.prototype.removeItem
+    Storage.prototype.removeItem = function (entry) {
+      if (entry === key) {
+        Storage.prototype.removeItem = remove
+        window.refusedRemoval = true
+        throw new DOMException('Denied', 'SecurityError')
+      }
+      return remove.call(this, entry)
+    }
+  }, key)
+  await replaceEditor(page, editor.getByRole('textbox'), 'pending\n' + 'x'.repeat(8192))
+  await page.locator('.toast-message').filter({ hasText: 'Failed to save the draft' }).waitFor()
+  const checkPrevious = async () => {
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), reference), null)
+    assert.ok(await page.evaluate((key) => localStorage.getItem(key).includes('previous'), key))
+  }
+  await checkPrevious()
+  assert.equal(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), false)
+  await page.waitForFunction(() => window.refusedRemoval)
+  await checkPrevious()
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await page.waitForFunction((key) => localStorage.getItem(key), reference)
+  await page.reload()
+  await editor.locator('.view-lines').getByText('pending').waitFor()
+})

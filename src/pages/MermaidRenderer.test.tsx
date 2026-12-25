@@ -658,6 +658,8 @@ describe('MermaidRenderer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'HTML' }))
     await waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(1))
     let text = await capturedBlob!.text()
+    expect(text).toContain('http-equiv="Content-Security-Policy"')
+    expect(text).toContain("script-src 'none'")
     expect(text).toContain('max-width:none')
     expect(text).toContain('<h1 id="导出测试">导出测试</h1>')
     expect(text).toContain('<h2 id="配置-api-1">配置 API</h2>')

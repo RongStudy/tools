@@ -8,6 +8,7 @@ type ToolLayoutProps = {
   actions?: ReactNode
   controls?: ReactNode
   status?: ReactNode
+  temporary?: boolean
   hideHeader?: boolean
   className?: string
   children: ReactNode
@@ -18,6 +19,7 @@ const ToolLayout = ({
   actions,
   controls,
   status,
+  temporary,
   hideHeader = false,
   className = '',
   children,
@@ -25,6 +27,7 @@ const ToolLayout = ({
   useLocale()
   return (
     <section className={`tool-layout ${className}`.trim()}>
+      {temporary && <div className="tool-temporary-notice" role="status">{t('临时模式不保存草稿，请在离开前导出或复制内容。')}</div>}
       {!hideHeader && (
         <>
           <header className="tool-layout-header">

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import * as fileHandles from '../utils/localFileHandles'
 import ScratchPad from './ScratchPad'
 import { ToastProvider } from '../components/Toast'
 import { deferred, memoryLocalFile } from '../test/localFileMock'
@@ -60,6 +61,26 @@ describe('ScratchPad', () => {
     fireEvent.click(screen.getByRole('button', { name: '加载文件' }))
     expect(picker).toHaveBeenCalledOnce()
     expect(screen.queryByRole('button', { name: '保存到原文件' })).not.toBeInTheDocument()
+  })
+
+  it('临时模式可以加载和下载文件，同时不保存句柄或覆盖原草稿', async () => {
+    const key = 'dev-tools:scratch-pad:draft'
+    localStorage.setItem(key + ':indexedDB', 'broken')
+    const stored = vi.spyOn(fileHandles, 'storeLocalHandle')
+    const { filenames } = mockDownloads()
+    const disk = memoryLocalFile('note.txt', '原文')
+    vi.stubGlobal('showOpenFilePicker', vi.fn(async () => [disk.handle]))
+    const { unmount } = renderScratchPad()
+    fireEvent.click(screen.getByRole('button', { name: '临时使用，不保存' }))
+    fireEvent.click(screen.getByRole('button', { name: '加载文件' }))
+    await screen.findByRole('tab', { name: 'note.txt' })
+    fireEvent.click(screen.getByRole('button', { name: '下载副本' }))
+    fireEvent.click(screen.getByRole('button', { name: /^保存$/ }))
+    expect(filenames).toEqual(['note.txt'])
+    unmount()
+    expect(stored).not.toHaveBeenCalled()
+    expect(localStorage.getItem(key)).toBeNull()
+    expect(localStorage.getItem(key + ':indexedDB')).toBe('broken')
   })
 
   it('加载文件后才显示写回操作，并阻止覆盖外部修改', async () => {

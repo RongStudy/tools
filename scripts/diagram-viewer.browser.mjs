@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
+import { servePages } from './static-pages.mjs'
 
 const source = 'flowchart TD\n  A[Start] --> B[Inspect diagram details]\n  B --> C[Finish]'
 const longChart = source + Array.from({ length: 10 }, (_, i) => '\n  ' + (i ? 'N' + (i - 1) : 'C') + ' --> N' + i).join('')
@@ -189,4 +190,57 @@ test('Mermaid SVG zoom and direct mouse panning across standalone, Markdown and 
   await enlarge(page, folderBlock, folderBlock.locator('svg'), folderBlock.locator('.mermaid-block-body'),
     () => folderBlock.getByRole('button', { name: 'Reset to 100%' }))
   assert.deepEqual(errors, [])
+})
+
+test('theme changes during diagram loading and complete SVG, PNG and long Markdown exports', { timeout: 45_000 }, async (t) => {
+  const server = await servePages()
+  t.after(() => server.close())
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ colorScheme: 'light' })
+  const download = async (name) => {
+    if (name !== 'HTML') await page.getByRole('button', { name: 'Export', exact: true }).click()
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name, exact: true }).click(),
+    ])
+    return readFile(await file.path())
+  }
+
+  // Hold the first renderer import until the app has applied a different theme.
+  const started = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  await page.route('**/flowDiagram-*.js', async (route) => {
+    started.resolve()
+    await resume.promise
+    await route.continue()
+  }, { times: 1 })
+  await page.goto(server.url + 'mermaid/', { waitUntil: 'domcontentloaded' })
+  await started.promise
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+  resume.resolve()
+  const diagram = page.locator('.mermaid-diagram svg')
+  await diagram.waitFor()
+  const svg = (await download('SVG')).toString()
+  assert.ok(svg.includes(await diagram.getAttribute('id')))
+  assert.match(svg, /#8a8f98/i)
+  assert.deepEqual([...(await download('PNG')).subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10])
+
+  const sections = Array.from({ length: 10 }, (_, i) =>
+    '## Section ' + i + '\n\n' + 'Long paragraph. '.repeat(500) + '\n\n~~~mermaid\nflowchart LR\nA --> B' + i + '\n~~~')
+  await page.getByLabel('Choose a Markdown or Mermaid file').setInputFiles({
+    name: 'long.md', mimeType: 'text/markdown',
+    buffer: Buffer.from(['# Report', '$x^2$', '<iframe title="inert fixture"></iframe>', ...sections].join('\n\n')),
+  })
+  const html = (await download('HTML')).toString()
+  const exported = await browser.newPage()
+  await exported.setContent(html)
+  for (const preview of [page.getByTestId('markdown-preview'), exported.locator('main')]) {
+    assert.equal(await preview.locator('script, iframe, object').count(), 0)
+    assert.equal(await preview.locator('.katex').count(), 1)
+    assert.equal(await preview.locator('.mermaid-block svg').count(), sections.length)
+    assert.match(await preview.locator('.mermaid-block').last().textContent(), /B9/)
+  }
+  assert.match(await exported.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'), /script-src 'none'/)
 })

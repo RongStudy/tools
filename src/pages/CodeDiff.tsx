@@ -4,13 +4,13 @@ import { navigateDocumentTabs } from '../utils/documentTabs'
 import DocumentTab from '../components/DocumentTab'
 import EditorLanguageTools, { type EditorLanguageBinding } from '../components/EditorLanguageTools'
 import { languageEditorOptions } from '../monaco/languageCapabilities'
-import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
+import { useDraftPersistence } from '../hooks/useDraftPersistence'
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import { DiffEditor } from '@monaco-editor/react'
 import EditorLoading from '../components/EditorLoading'
 import LocalFileReload from '../components/LocalFileReload'
 import { useLocalFileSources } from '../hooks/useLocalFileSources'
-import type { EditorLoadState } from '../monaco/types'
+import { withInitialDraft, type DraftProps } from '../components/withInitialDraft'
 import { diffLines } from 'diff'
 import ToolLayout from '../components/ToolLayout'
 import ToolOptions from '../components/ToolOptions'
@@ -155,11 +155,10 @@ const persistDiffDraft = ({ documents, ...draft }: CodeDiffDraft): CodeDiffDraft
 const migrateDiffDraft = (value: unknown) => persistDiffDraft(normalizeCodeDiffDraft(value))
 const sides = ['original', 'modified'] as const
 
-const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
+const CodeDiff = ({ editorLoad, initialDraft, initialSnapshot, temporary }: DraftProps<CodeDiffDraft>) => {
   useLocale()
   const editorFeedback = editorLoad && editorLoad.status !== 'ready' ? <EditorLoading {...editorLoad} /> : null
   const { monacoTheme } = useAppTheme()
-  const [{ draft: initialDraft, serialized: initialSnapshot }] = useState(() => readInitialDraft(CODE_DIFF_DRAFT_KEY, normalizeCodeDiffDraft))
   const [documents, setDocuments] = useState(initialDraft.documents)
   const [activeDocumentId, setActiveDocumentId] = useState(initialDraft.activeDocumentId)
   const activeDocument = documents.find((document) => document.id === activeDocumentId) ?? documents[0]
@@ -235,10 +234,10 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   }
   const fileSources = useLocalFileSources(sources, localTextFileLimits.diff, (source, file, sourceId) => {
     replaceSide(source.key, file, sourceId)
-  }, localFiles.reportLoadError, localFiles.files, { activeKey: activeDocumentId, savingFile: localFiles.savingFile })
+  }, localFiles.reportLoadError, localFiles.files, { temporary, activeKey: activeDocumentId, savingFile: localFiles.savingFile })
   const draft = useMemo(() => persistDiffDraft({ activeDocumentId, documents, languageDetectionVersion: 1 }), [activeDocumentId, documents])
   const clearSavedDraft = useDraftPersistence(CODE_DIFF_DRAFT_KEY, draft, draft, {
-    initialSnapshot,
+    initialSnapshot, temporary,
     migrate: migrateDiffDraft,
     restore: (saved) => {
       const next = normalizeCodeDiffDraft(saved)
@@ -626,8 +625,10 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
           <option value="properties">Properties</option>
         </select>
       </div>
-      <hr className="tool-options-divider" />
-      <button type="button" className="btn btn-secondary" onClick={clearSavedDraft}>{t("清除已保存草稿")}</button>
+      {!temporary && <>
+        <hr className="tool-options-divider" />
+        <button type="button" className="btn btn-secondary" onClick={clearSavedDraft}>{t("清除已保存草稿")}</button>
+      </>}
       </ToolOptions>
       <button disabled={Boolean(fileSources.busy || localFiles.savingFile)}
         onClick={() => fileSources.requestDiscard(sides.map((side) => `${activeDocumentId}/${side}`), clearCode, 'clear')} className="btn btn-danger">
@@ -637,6 +638,7 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
 
   return (
     <ToolLayout
+      temporary={temporary}
       className={`code-diff ${isFullscreen ? 'fullscreen-mode' : ''}`}
       title={t("代码对比")}
       actions={toolbar}
@@ -755,4 +757,5 @@ const CodeDiff = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   )
 }
 
-export default CodeDiff
+const CodeDiffPage = withInitialDraft(CODE_DIFF_DRAFT_KEY, normalizeCodeDiffDraft, CodeDiff)
+export default CodeDiffPage

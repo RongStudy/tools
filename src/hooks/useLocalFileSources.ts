@@ -14,7 +14,7 @@ export function useLocalFileSources(
   update: (source: FileSource, file: LoadedTextFile | OpenLocalFile, sourceId: string | undefined) => void,
   reportError: (error: unknown) => void,
   files: Record<string, OpenLocalFile>,
-  options: { validate?: (file: LoadedTextFile | OpenLocalFile) => boolean; activeKey: string; savingFile: OpenLocalFile | null },
+  options: { temporary?: boolean; validate?: (file: LoadedTextFile | OpenLocalFile) => boolean; activeKey: string; savingFile: OpenLocalFile | null },
 ) {
   const [statuses, setStatuses] = useState<Record<string, LocalSourceStatus | undefined>>({})
   const [confirmation, setConfirmation] = useState<FileSource>()
@@ -64,7 +64,7 @@ export function useLocalFileSources(
     checked.current.add(sourceId)
     if ('handle' in file) {
       handles.current.set(sourceId, file.handle)
-      if (getDraftSettings().enabled) void storeLocalHandle(sourceId, file.handle)
+      if (!options.temporary && getDraftSettings().enabled) void storeLocalHandle(sourceId, file.handle)
     }
     return sourceId
   }
@@ -90,7 +90,7 @@ export function useLocalFileSources(
           if (!disposed && latest.current.files[source.key] === original) reportStatus(source, unchanged ? undefined : 'changed')
           return
         }
-        if (!source.sourceId || checked.current.has(id)) return
+        if (latest.current.options.temporary || !source.sourceId || checked.current.has(id)) return
         const handle = await readLocalHandle<LocalFileHandle>(source.sourceId)
         if (disposed || operation.current || !currentSource(source) || latest.current.files[source.key]) return
         if (!handle) { checked.current.add(id); reportStatus(source, 'reselect'); return }
@@ -153,7 +153,7 @@ export function useLocalFileSources(
       const key = identity(source)
       let handle: LocalFileHandle | undefined = live?.handle ?? handles.current.get(key)
       // A click can beat the background IndexedDB lookup when reopening a draft.
-      if (!picked && !handle && sourceId && !checked.current.has(key)) {
+      if (!options.temporary && !picked && !handle && sourceId && !checked.current.has(key)) {
         handle = await readLocalHandle<LocalFileHandle>(sourceId)
         if (!mounted.current || currentSource(source)?.content !== source.content) return
         if (handle) handles.current.set(key, handle)

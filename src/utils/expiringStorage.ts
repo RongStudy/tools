@@ -15,7 +15,7 @@ type ExpiringStoragePayload<T> = {
   expiresAt: number
 }
 
-const getLocalStorage = (): Storage | null => {
+export const getLocalStorage = (): Storage | null => {
   if (typeof window === 'undefined') return null
 
   try {
@@ -72,21 +72,43 @@ export const removeExpiringStorage = (key: string): boolean => {
   }
 }
 
-export const readExpiringStorageSnapshot = <T>(key: string): { serialized: string; value: T } | null => {
+export type SnapshotVersion = { serialized: string; expiresAt: number }
+
+/** Storage events carry the removed value for both local snapshots and IndexedDB references. */
+export function isExpiredSnapshot(serialized: string | null) {
+  if (!serialized) return false
+  try {
+    const expiresAt = JSON.parse(serialized)?.expiresAt
+    return typeof expiresAt === 'number' && expiresAt <= Date.now()
+  } catch {
+    return false
+  }
+}
+
+/** null means absent/expired. undefined leaves the caller's version intact on an unchanged or unreadable entry. */
+export const readExpiringStorageSnapshot = <T>(
+  key: string, known?: SnapshotVersion | null,
+): (SnapshotVersion & { value: T }) | null | undefined => {
   const storage = getLocalStorage()
-  if (!storage) return null
+  if (!storage) return
+
+  let rawValue: string | null
+  try {
+    rawValue = storage.getItem(key)
+  } catch {
+    return
+  }
+  if (!rawValue) return null
+  if (known && known.expiresAt > Date.now() && rawValue === known.serialized) return
 
   try {
-    const rawValue = storage.getItem(key)
-    if (!rawValue) return null
-
     const payload = JSON.parse(rawValue) as Partial<ExpiringStoragePayload<T>>
     if (typeof payload.expiresAt !== 'number' || payload.expiresAt <= Date.now()) {
       storage.removeItem(key)
       return null
     }
 
-    return { serialized: rawValue, value: payload.value as T }
+    return { serialized: rawValue, expiresAt: payload.expiresAt, value: payload.value as T }
   } catch {
     removeExpiringStorage(key)
     return null
@@ -109,27 +131,19 @@ export const rewriteExpiringStorageSnapshot = (key: string, previous: string, va
   }
 }
 
-export const writeExpiringStorageSnapshot = <T>(
-  key: string,
-  value: T,
-  ttlMs = getDraftRetentionDays() * DAY_IN_MS
-): string | null => {
-  const storage = getLocalStorage()
-  if (!storage) return null
-
-  try {
-    const payload: ExpiringStoragePayload<T> = {
-      value,
-      expiresAt: Date.now() + ttlMs,
-    }
-    const serialized = JSON.stringify(payload)
-    storage.setItem(key, serialized)
-    return serialized
-  } catch {
-    return null
-  }
+export const serializeSnapshot = <T>(value: T, ttlMs = getDraftRetentionDays() * DAY_IN_MS): SnapshotVersion => {
+  const expiresAt = Date.now() + ttlMs
+  return { serialized: JSON.stringify({ value, expiresAt }), expiresAt }
 }
 
-export const writeExpiringStorage = <T>(key: string, value: T, ttlMs?: number) => (
-  writeExpiringStorageSnapshot(key, value, ttlMs) !== null
-)
+export const writeExpiringStorage = <T>(key: string, value: T, ttlMs?: number) => {
+  const storage = getLocalStorage()
+  if (!storage) return false
+
+  try {
+    storage.setItem(key, serializeSnapshot(value, ttlMs).serialized)
+    return true
+  } catch {
+    return false
+  }
+}

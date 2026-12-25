@@ -11,6 +11,14 @@
   overflow: auto;
 }
 
+.tool-temporary-notice {
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-primary);
+  padding: 6px 10px;
+  font: 500 13px/1.4 var(--font-text);
+}
+
 .tool-layout-header {
   flex-shrink: 0;
   display: flex;

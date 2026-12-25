@@ -56,6 +56,14 @@ describe('configurable draft retention', () => {
     expect(readExpiringStorage('split-ratio')).toBeNull()
   })
 
+  it('keeps a valid draft when a transient read fails', () => {
+    writeExpiringStorage('draft', 'keep')
+    const target = Object.hasOwn(localStorage, 'getItem') ? localStorage : Storage.prototype
+    vi.spyOn(target, 'getItem').mockImplementationOnce(() => { throw new DOMException('Denied', 'SecurityError') })
+    expect(readExpiringStorage('draft')).toBeNull()
+    expect(readExpiringStorage('draft')).toBe('keep')
+  })
+
   it('reports storage failures without throwing or changing the saved preference', () => {
     setDraftRetentionDays(7)
     const storageTarget = Object.hasOwn(localStorage, 'setItem') ? localStorage : Storage.prototype

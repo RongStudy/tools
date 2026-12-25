@@ -1,5 +1,5 @@
 .tablet-notice { width: 100%; max-width: none; max-height: 100dvh; padding: 0; border: 0; }
-.tool-load-error { display: flex; align-items: center; justify-content: center; gap: 12px; flex: 1; padding: 24px; color: var(--color-muted); }
+.tool-load-error { display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center; gap: 12px; flex: 1; padding: 24px; color: var(--color-muted); }
 
 .app-shell > .tool-load-error {
   position: fixed;
@@ -247,6 +247,7 @@
 
 @media (hover: none), (pointer: coarse) {
   .dock-icon { transform: none; }
+  .tool-load-error .btn-small { min-height: 44px; min-width: 44px; }
 }
 
 @media (max-width: 900px) {

@@ -75,14 +75,81 @@ describe('JsonFormatter', () => {
     expect(screen.getByLabelText('output-editor')).toHaveValue(source)
   })
 
-  it('恢复处理期间保存的草稿时补齐预览', () => {
-    localStorage.setItem('dev-tools:json-formatter:draft', JSON.stringify({
+  it('恢复草稿只补齐预览，保留原过期时间，重命名后才重新保存', () => {
+    const key = 'dev-tools:json-formatter:draft'
+    const expiresAt = Date.now() + 60_000
+    localStorage.setItem(key, JSON.stringify({
       value: { activeDocumentId: 'pending', indentSize: 2, documents: [{
         id: 'pending', name: 'JSON 1', input: '{"id":9007199254740993}', output: '', error: '', splitRatio: 30,
-      }] }, expiresAt: Date.now() + 60_000,
+      }] }, expiresAt,
     }))
     renderJsonFormatter()
     expect(screen.getByLabelText('output-editor')).toHaveValue('{\n  "id": 9007199254740993\n}')
+    fireEvent(window, new Event('pagehide'))
+    expect(JSON.parse(localStorage.getItem(key)!).expiresAt).toBe(expiresAt)
+    fireEvent.doubleClick(screen.getByRole('tab', { name: 'JSON 1' }))
+    const name = screen.getByRole('textbox', { name: '重命名 JSON 1' })
+    fireEvent.change(name, { target: { value: '改名' } })
+    fireEvent.keyDown(name, { key: 'Enter' })
+    fireEvent(window, new Event('pagehide'))
+    const saved = JSON.parse(localStorage.getItem(key)!)
+    expect(saved.value.documents[0].name).toBe('改名')
+    expect(saved.expiresAt).toBeGreaterThan(expiresAt)
+  })
+
+  it('草稿读取暂时失败时重试，不以空白编辑器覆盖原文', () => {
+    const key = 'dev-tools:json-formatter:draft'
+    const raw = JSON.stringify({ value: { input: '123', indentSize: 2 }, expiresAt: Date.now() + 60_000 })
+    localStorage.setItem(key, raw)
+    const target = Object.hasOwn(localStorage, 'getItem') ? localStorage : Storage.prototype
+    const read = vi.spyOn(target, 'getItem').mockImplementation(() => { throw new DOMException('Denied', 'SecurityError') })
+    renderJsonFormatter()
+    expect(screen.queryByLabelText('input-editor')).toBeNull()
+    expect(screen.queryByRole('button', { name: '清除已保存草稿' })).toBeNull()
+    read.mockRestore()
+    expect(localStorage.getItem(key)).toBe(raw)
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(screen.getByLabelText('input-editor')).toHaveValue('123')
+  })
+
+  it('临时使用时不读取其他页面的新草稿，不清除或写入原稿，离开前提醒', () => {
+    const key = 'dev-tools:json-formatter:draft'
+    localStorage.setItem(key + ':indexedDB', 'broken')
+    const { unmount } = renderJsonFormatter()
+    fireEvent.click(screen.getByRole('button', { name: '临时使用，不保存' }))
+    const leave = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+    expect(leave()).toBe(true)
+    const remote = JSON.stringify({ value: { input: '123' }, expiresAt: Date.now() + 60_000 })
+    localStorage.setItem(key, remote)
+    fireEvent(window, new Event('focus'))
+    expect(screen.getByLabelText('input-editor')).toHaveValue('')
+    fireEvent.change(screen.getByLabelText('input-editor'), { target: { value: '456' } })
+    expect(screen.getByLabelText('output-editor')).toHaveValue('456')
+    openOptions(/^选项/)
+    expect(screen.queryByRole('button', { name: '清除已保存草稿' })).toBeNull()
+    expect(leave()).toBe(false)
+    fireEvent(window, new Event('pagehide'))
+    unmount()
+    expect(leave()).toBe(true)
+    expect(localStorage.getItem(key)).toBe(remote)
+    expect(localStorage.getItem(key + ':indexedDB')).toBe('broken')
+  })
+
+  it('清除损坏的草稿索引前确认，并保留其他页面刚写入的新版本', () => {
+    const key = 'dev-tools:json-formatter:draft:indexedDB'
+    localStorage.setItem(key, 'broken')
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+    renderJsonFormatter()
+    const clear = screen.getByRole('button', { name: '清除已保存草稿' })
+    fireEvent.click(clear)
+    expect(localStorage.getItem(key)).toBe('broken')
+    localStorage.setItem(key, 'newer')
+    fireEvent.click(clear)
+    expect(localStorage.getItem(key)).toBe('newer')
+    fireEvent.click(clear)
+    expect(confirm).toHaveBeenCalledTimes(3)
+    expect(localStorage.getItem(key)).toBeNull()
+    expect(screen.getByLabelText('input-editor')).toHaveValue('')
   })
 
   it('同步旧草稿时重新计算预览并清理已存储的派生结果', () => {

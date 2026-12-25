@@ -4,13 +4,13 @@ import EditorStatusBar from '../components/EditorStatusBar'
 import { navigateDocumentTabs } from '../utils/documentTabs'
 import DocumentTab from '../components/DocumentTab'
 import { useDetectedLanguages } from '../hooks/useDetectedLanguages'
-import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
+import { useDraftPersistence } from '../hooks/useDraftPersistence'
 import { useMemo, useState, useCallback, useEffect, useRef, type ChangeEvent, type KeyboardEvent } from 'react'
 import Editor from '@monaco-editor/react'
 import EditorLoading from '../components/EditorLoading'
 import LocalFileReload from '../components/LocalFileReload'
 import { useLocalFileSources } from '../hooks/useLocalFileSources'
-import type { EditorLoadState } from '../monaco/types'
+import { withInitialDraft, type DraftProps } from '../components/withInitialDraft'
 import EditorLanguageTools, { type EditorLanguageBinding } from '../components/EditorLanguageTools'
 import { languageEditorOptions } from '../monaco/languageCapabilities'
 import { modelPath, useMonacoModels } from '../hooks/useMonacoModels'
@@ -178,10 +178,9 @@ const persistScratchDraft = ({ documents, ...draft }: ScratchPadDraft): ScratchP
 })
 const migrateScratchDraft = (value: unknown) => persistScratchDraft(normalizeScratchPadDraft(value))
 
-const ScratchPad = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
+const ScratchPad = ({ editorLoad, initialDraft, initialSnapshot, temporary }: DraftProps<ScratchPadDraft>) => {
   useLocale()
   const { monacoTheme } = useAppTheme()
-  const [{ draft: initialDraft, serialized: initialSnapshot }] = useState(() => readInitialDraft(SCRATCH_PAD_DRAFT_KEY, normalizeScratchPadDraft))
   const [documents, setDocuments] = useState(initialDraft.documents)
   const [activeDocumentId, setActiveDocumentId] = useState(initialDraft.activeDocumentId)
   const [fontSize, setFontSize] = useState(initialDraft.fontSize)
@@ -229,12 +228,12 @@ const ScratchPad = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     setDocuments((current) => current.map((document) => ({ ...document, panes: document.panes.map((pane) => (
       pane.id === source.key ? { ...pane, fileName: file.name, content: file.content, sourceId } : pane
     )) })))
-  }, localFiles.reportLoadError, localFiles.files, { activeKey: activeDocumentId, savingFile: localFiles.savingFile })
+  }, localFiles.reportLoadError, localFiles.files, { temporary, activeKey: activeDocumentId, savingFile: localFiles.savingFile })
   const selectedSource = sources.find(({ key }) => key === selectedPane.id)
   const selectedMissing = selectedSource && fileSources.status(selectedSource) === 'missing'
   const draft = useMemo(() => persistScratchDraft({ activeDocumentId, documents, fontSize }), [activeDocumentId, documents, fontSize])
   const clearSavedDraft = useDraftPersistence(SCRATCH_PAD_DRAFT_KEY, draft, draft, {
-    initialSnapshot,
+    initialSnapshot, temporary,
     migrate: migrateScratchDraft,
     restore: (saved) => {
       const next = normalizeScratchPadDraft(saved)
@@ -490,8 +489,10 @@ const ScratchPad = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
         >
           ↺</button>
       </div>
-      <hr className="tool-options-divider" />
-      <button type="button" className="btn btn-secondary" onClick={clearSavedDraft}>{t("清除已保存草稿")}</button>
+      {!temporary && <>
+        <hr className="tool-options-divider" />
+        <button type="button" className="btn btn-secondary" onClick={clearSavedDraft}>{t("清除已保存草稿")}</button>
+      </>}
       </ToolOptions>
       <button onClick={clearAllPanes} className="btn btn-danger">{t("清空")}</button>
     </div>
@@ -525,6 +526,7 @@ const ScratchPad = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
 
   return (
     <ToolLayout
+      temporary={temporary}
       className={`scratch-pad ${isFullscreen ? 'fullscreen-mode' : ''}`}
       title={t("临时文本输入")}
       actions={toolbar}
@@ -671,4 +673,5 @@ const ScratchPad = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   )
 }
 
-export default ScratchPad
+const ScratchPadPage = withInitialDraft(SCRATCH_PAD_DRAFT_KEY, normalizeScratchPadDraft, ScratchPad)
+export default ScratchPadPage

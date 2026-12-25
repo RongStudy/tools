@@ -11,7 +11,11 @@ export type LocalFileHandle = {
   getFile: () => Promise<File>
   queryPermission?: (options: { mode: 'read' | 'readwrite' }) => Promise<PermissionState>
   requestPermission?: (options: { mode: 'read' | 'readwrite' }) => Promise<PermissionState>
-  createWritable: () => Promise<{ write: (content: Uint8Array<ArrayBuffer>) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void> }>
+  createWritable: (options?: FileSystemCreateWritableOptions & { mode?: 'exclusive' }) => Promise<{
+    write: (content: Uint8Array<ArrayBuffer>) => Promise<void>
+    close: () => Promise<void>
+    abort: () => Promise<void>
+  }>
 }
 
 type FilePickerOptions = {
@@ -87,18 +91,23 @@ export const getDroppedFileHandle = async (item?: DataTransferItem) => {
 
 export const writeLocalFile = async (opened: OpenLocalFile, content: string) => {
   if (opened.content === content) return opened
-  const writable = await opened.handle.createWritable()
+  const writable = await opened.handle.createWritable({ mode: 'exclusive' }).catch((error: unknown) => {
+    if (fileErrorName(error) === 'NoModificationAllowedError') {
+      throw new LocalFileError('conflict', t("正在保存文件，请完成后重试"))
+    }
+    throw error
+  })
+  const checkBaseline = async () => {
+    if (!await fileBytesMatch(await opened.handle.getFile(), opened)) {
+      throw new LocalFileError('conflict', t("文件已在外部修改，请重新加载后再保存"))
+    }
+  }
   try {
-    const current = await opened.handle.getFile()
-    if (current.size !== opened.bytes.length) {
-      throw new LocalFileError('conflict', t("文件已在外部修改，请重新加载后再保存"))
-    }
-    const currentBytes = new Uint8Array(await current.arrayBuffer())
-    if (currentBytes.length !== opened.bytes.length || currentBytes.some((byte, index) => byte !== opened.bytes[index])) {
-      throw new LocalFileError('conflict', t("文件已在外部修改，请重新加载后再保存"))
-    }
+    await checkBaseline()
     const bytes = new TextEncoder().encode(`${opened.hasBom ? '\ufeff' : ''}${content}`)
     await writable.write(bytes)
+    // Native editors and browsers without exclusive locks can still change the file while we stage it.
+    await checkBaseline()
     await writable.close()
     return { ...opened, content, bytes }
   } catch (error) {

@@ -3,7 +3,7 @@ import EditorStatusBar from '../components/EditorStatusBar'
 import EditorLoading from '../components/EditorLoading'
 import LocalFileReload from '../components/LocalFileReload'
 import { useLocalFileSources } from '../hooks/useLocalFileSources'
-import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
+import { useDraftPersistence } from '../hooks/useDraftPersistence'
 import {
   useEffect,
   useLayoutEffect,
@@ -16,7 +16,7 @@ import {
 } from 'react'
 import Editor from '@monaco-editor/react'
 import type { editor as MonacoEditorNamespace } from 'monaco-editor'
-import type { EditorLoadState } from '../monaco/types'
+import { withInitialDraft, type DraftProps } from '../components/withInitialDraft'
 import { navigateDocumentTabs } from '../utils/documentTabs'
 import DocumentTab from '../components/DocumentTab'
 import LocalFileSave from '../components/LocalFileSave'
@@ -134,10 +134,9 @@ const persistMermaidDraft = ({ documents, ...draft }: MermaidDraft): MermaidDraf
 })
 const migrateMermaidDraft = (value: unknown) => persistMermaidDraft(normalizeMermaidDraft(value))
 
-const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
+const MermaidRenderer = ({ editorLoad, initialDraft, initialSnapshot, temporary }: DraftProps<MermaidDraft>) => {
   const locale = useLocale()
   const { theme, monacoTheme } = useAppTheme()
-  const [{ draft: initialDraft, serialized: initialSnapshot }] = useState(() => readInitialDraft(MERMAID_DRAFT_KEY, normalizeMermaidDraft))
   const [documents, setDocuments] = useState(initialDraft.documents)
   const [activeDocumentId, setActiveDocumentId] = useState(initialDraft.activeDocumentId)
   const activeDocument = documents.find(({ id }) => id === activeDocumentId) ?? documents[0]
@@ -226,7 +225,7 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
     if (source.key === activeDocumentId) clearPreview()
     setDocuments((current) => current.map((document) => document.id === source.key
       ? { ...document, sourceName: file.name, code: file.content, sourceId } : document))
-  }, localFiles.reportLoadError, localFiles.files, { activeKey: activeDocumentId, savingFile: localFiles.savingFile, validate: (file) => {
+  }, localFiles.reportLoadError, localFiles.files, { temporary, activeKey: activeDocumentId, savingFile: localFiles.savingFile, validate: (file) => {
     if (!acceptsFile(file.name)) return false
     if (!file.content.includes('\0')) return true
     showToast(t('读取文件失败：{value0}', { value0: file.name }), 'error')
@@ -235,8 +234,8 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   const activeSource = sources.find(({ key }) => key === activeDocumentId)
   const activeMissing = activeSource && fileSources.status(activeSource) === 'missing'
   const draft = useMemo(() => persistMermaidDraft({ activeDocumentId, documents }), [activeDocumentId, documents])
-  const clearSavedDraft = useDraftPersistence(MERMAID_DRAFT_KEY, draft, documents, {
-    initialSnapshot,
+  const clearSavedDraft = useDraftPersistence(MERMAID_DRAFT_KEY, draft, draft, {
+    initialSnapshot, temporary,
     migrate: migrateMermaidDraft,
     restore: (saved) => {
       const next = normalizeMermaidDraft(saved)
@@ -511,14 +510,15 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
         disabled={!code.trim() || isRendering}
       >
         {t("渲染")}</button>
-      <ToolOptions label={t('编辑选项')} closeOnAction>
+      {!temporary && <ToolOptions label={t('编辑选项')} closeOnAction>
         <button type="button" className="btn-small" onClick={clearSavedDraft}>{t("清除已保存草稿")}</button>
-      </ToolOptions>
+      </ToolOptions>}
     </div>
   )
 
   return (
     <ToolLayout
+      temporary={temporary}
       className={`mermaid-renderer ${isFullscreen ? 'fullscreen-mode' : ''}`}
       title={t("Mermaid / Markdown 渲染")}
       actions={toolbar}
@@ -778,4 +778,5 @@ const MermaidRenderer = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   )
 }
 
-export default MermaidRenderer
+const MermaidRendererPage = withInitialDraft(MERMAID_DRAFT_KEY, normalizeMermaidDraft, MermaidRenderer)
+export default MermaidRendererPage

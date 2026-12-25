@@ -50,9 +50,15 @@ for (const route of ['scratch-pad', 'mermaid', 'code-diff']) {
     const { page, lines, read } = await fixture(t, route)
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
     assert.ok(!await page.evaluate(() => JSON.stringify(localStorage).includes('UNSAVED')))
+    const key = 'dev-tools:' + (route === 'mermaid' ? 'mermaid-renderer' : route) + ':draft'
+    const before = await page.evaluate(key => localStorage.getItem(key), key)
+    assert.ok(before)
     const clean = await page.context().newPage()
     await clean.goto(page.url())
     await clean.locator('.view-lines').getByText('ORIGINAL').first().waitFor()
+    // Restoring a file from its handle must not count as an edit or renew the draft.
+    await clean.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+    assert.equal(await clean.evaluate(key => localStorage.getItem(key), key), before)
     const other = await page.context().newPage()
     await other.goto(page.url())
     await other.locator('.view-lines').getByText('ORIGINAL').first().waitFor()
@@ -69,6 +75,28 @@ for (const route of ['scratch-pad', 'mermaid', 'code-diff']) {
     assert.equal(await other.locator('.document-tab-reload').count(), 0)
   })
 }
+
+test('Scratch Pad keeps edits when another writer holds the file or commits a same-size change', async (t) => {
+  const { page, lines, read } = await fixture(t, 'scratch-pad')
+  const save = page.locator('.local-file-save button')
+  const other = await page.evaluateHandle(async () => {
+    const handle = await (await navigator.storage.getDirectory()).getFileHandle('a.txt')
+    const writer = await handle.createWritable()
+    await writer.write('EXTERNAL')
+    return writer
+  })
+  await save.click()
+  await page.locator('.toast-message').filter({ hasText: 'A file is being saved' }).waitFor()
+  assert.equal(await read(), 'ORIGINAL')
+  await other.evaluate((writer) => writer.close())
+  await other.dispose()
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.getByText('Changed on disk', { exact: true }).first().waitFor()
+  await save.click()
+  await page.locator('.toast-message').filter({ hasText: 'changed externally' }).waitFor()
+  await lines.getByText('UNSAVED').waitFor()
+  assert.equal(await read(), 'EXTERNAL')
+})
 
 test('Code Diff asks before replacing the current file, including snapshot imports', async (t) => {
   const { page, load, button, lines, read } = await fixture(t, 'code-diff')

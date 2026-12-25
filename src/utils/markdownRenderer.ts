@@ -10,7 +10,7 @@ import { t } from '../i18n'
 import { Marked, Parser, Renderer } from 'marked'
 import markedKatex from 'marked-katex-extension'
 import hljs from 'highlight.js/lib/common'
-import DOMPurify from 'dompurify'
+import createDOMPurify from 'dompurify'
 import 'katex/dist/katex.min.css'
 import 'highlight.js/styles/github-dark.css'
 import hljsThemeCss from 'highlight.js/styles/github.css?inline'
@@ -29,6 +29,8 @@ export type MarkdownRenderResult = {
 
 let markdownRenderId = 0
 const markdown = new Marked({ gfm: true, breaks: true })
+// Mermaid installs link hooks on the shared instance when rendering labels.
+const markdownPurifier = createDOMPurify()
 
 markdown.use(
   markedKatex({
@@ -50,7 +52,10 @@ markdown.use({
       // 在词法阶段整体消费注释，避免提前结束后破坏后续 Markdown 的结构。
       let fence = ''
       let offset = 0
-      for (const line of source.split('\n')) {
+      // Marked passes the entire remaining document to each tokenizer call.
+      while (offset < source.length) {
+        const newline = source.indexOf('\n', offset)
+        const line = source.slice(offset, newline < 0 ? source.length : newline)
         const closing = line.indexOf('-->')
         if (closing !== -1 && (!fence || /^\s*-->\s*$/.test(line))) {
           return { type: 'markdownComment', raw: source.slice(0, offset + closing + 3) }
@@ -68,7 +73,8 @@ markdown.use({
             fence = ''
           }
         }
-        offset += line.length + 1
+        if (newline < 0) break
+        offset = newline + 1
       }
 
       return { type: 'markdownComment', raw: source }
@@ -122,7 +128,7 @@ export const renderMarkdown = (source: string, withSourceLines = false): Markdow
     ? renderWithSourceLines(source, renderer)
     : markdown.parse(source, { async: false, renderer })
   return {
-    html: DOMPurify.sanitize(rawHtml, { USE_PROFILES: { html: true } }),
+    html: markdownPurifier.sanitize(rawHtml, { USE_PROFILES: { html: true } }),
     mermaidBlockSources,
   }
 }

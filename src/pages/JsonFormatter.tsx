@@ -18,7 +18,7 @@ import JsonSchemaDialog from '../components/JsonSchemaDialog'
 import { modelPath, useMonacoModels } from '../hooks/useMonacoModels'
 import { languageEditorOptions } from '../monaco/languageCapabilities'
 import { configureJsonSchemas } from '../monaco/jsonSchema'
-import type { EditorLoadState } from '../monaco/types'
+import { withInitialDraft, type DraftProps } from '../components/withInitialDraft'
 import type { editor as MonacoEditorNamespace } from 'monaco-editor'
 import { useToast } from '../components/toastContext'
 import { useAppTheme } from '../themeContext'
@@ -30,7 +30,7 @@ import {
   normalizeJsonDocument,
   type JsonDocument,
 } from '../utils/jsonFormatter'
-import { readInitialDraft, useDraftPersistence } from '../hooks/useDraftPersistence'
+import { useDraftPersistence } from '../hooks/useDraftPersistence'
 import { useJsonTasks } from '../hooks/useJsonTasks'
 import type { JsonOperation } from '../utils/jsonText'
 import type { MonacoEditor } from '../types/monaco'
@@ -87,10 +87,9 @@ const normalizeJsonFormatterDraft = (savedDraft: unknown): JsonFormatterDraft =>
 const persistJsonDraft = ({ documents, ...draft }: JsonFormatterDraft) => ({ ...draft, documents: documents.map(jsonDocumentDraft) })
 const migrateJsonDraft = (value: unknown) => persistJsonDraft(normalizeJsonFormatterDraft(value))
 
-const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
+const JsonFormatter = ({ editorLoad, initialDraft, initialSnapshot, temporary }: DraftProps<JsonFormatterDraft>) => {
   useLocale()
   const { monacoTheme } = useAppTheme()
-  const [{ draft: initialDraft, serialized: initialSnapshot }] = useState(() => readInitialDraft(JSON_FORMATTER_DRAFT_KEY, normalizeJsonFormatterDraft))
   const [documents, setDocuments] = useState(initialDraft.documents)
   const [activeDocumentId, setActiveDocumentId] = useState(initialDraft.activeDocumentId)
   const [indentSize, setIndentSize] = useState(initialDraft.indentSize)
@@ -148,7 +147,7 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
 
   // Processing results can arrive after clearing a saved draft without a new edit.
   const clearSavedDraft = useDraftPersistence(JSON_FORMATTER_DRAFT_KEY, draft, draftRevision, {
-    initialSnapshot,
+    initialSnapshot, temporary,
     migrate: migrateJsonDraft,
     restore: (saved) => {
       const next = normalizeJsonFormatterDraft(saved)
@@ -285,8 +284,10 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
       <button onClick={escapeJson} className="btn btn-secondary">{t("转义")}</button>
       <button onClick={unescapeJsonAction} className="btn btn-secondary">{t("解转义")}</button>
       <button onClick={() => setShowSchema(true)} className="btn btn-secondary" aria-pressed={Boolean(activeDocument.schema)}>Schema{activeDocument.schema ? t(" · 已启用") : ''}</button>
-      <hr className="tool-options-divider" />
-      <button type="button" className="btn btn-secondary" onClick={clearSavedDraft}>{t("清除已保存草稿")}</button>
+      {!temporary && <>
+        <hr className="tool-options-divider" />
+        <button type="button" className="btn btn-secondary" onClick={clearSavedDraft}>{t("清除已保存草稿")}</button>
+      </>}
       </ToolOptions>
       <button onClick={clearAll} className="btn btn-danger">{t("清空")}</button>
     </div>
@@ -299,6 +300,7 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
 
   return (
     <ToolLayout
+      temporary={temporary}
       className={`json-formatter ${isFullscreen ? 'fullscreen-mode' : ''}`}
       title={t("JSON格式化")}
       actions={toolbar}
@@ -314,7 +316,10 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
                 name={document.name}
                 selected={document.id === activeDocumentId}
                 onSelect={() => selectDocument(document)}
-                onRename={(name) => setDocuments((current) => current.map((item) => item.id === document.id ? { ...item, name } : item))}
+                onRename={(name) => {
+                  setDraftRevision((revision) => revision + 1)
+                  setDocuments((current) => current.map((item) => item.id === document.id ? { ...item, name } : item))
+                }}
                 onClose={documents.length > 1 ? () => closeDocument(document.id) : undefined}
               />
             ))}
@@ -461,4 +466,5 @@ const JsonFormatter = ({ editorLoad }: { editorLoad?: EditorLoadState }) => {
   )
 }
 
-export default JsonFormatter
+const JsonFormatterPage = withInitialDraft(JSON_FORMATTER_DRAFT_KEY, normalizeJsonFormatterDraft, JsonFormatter)
+export default JsonFormatterPage

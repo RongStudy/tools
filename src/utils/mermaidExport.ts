@@ -91,6 +91,7 @@ export const downloadMarkdownHtml = async (previewElement: HTMLDivElement, layou
 <html lang="${locale === 'zh' ? 'zh-CN' : 'en'}">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
 <style>${mathStyles}${markdownExportHighlightStyles}${markdownExportBaseStyles(layout)}</style>
